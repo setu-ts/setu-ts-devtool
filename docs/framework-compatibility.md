@@ -30,8 +30,11 @@ the workspace runner and the npm script are unchanged.
   collide with any application or diagnostics port.
 - Node sibling scripts (`start:dev`, `start`, `start:debug`) gain
   `--import ./instrumentation.mjs` and `--env-file-if-exists=.env`; the Node
-  `dev` script stays `tsx main.dev.ts`. Deno `dev` tasks of templates that write a
-  dotenv (`class-based`) gain `--env-file=.env`. Node and Deno load a dotenv
+  `dev` script stays `tsx main.dev.ts`. The Deno `dev` task of every template that
+  writes a dotenv (`rest` and `microservice` in either style, and
+  `class-based`; `devtool enable` on such a project too) gains
+  `--env-file=.env`; the minimal project's does not, and `full-stack` refuses
+  `--devtool`. Node and Deno load a dotenv
   value only for a variable the environment leaves undefined, so the session pair
   cannot be replaced, but `NODE_OPTIONS` was undefined under the fixed npm
   environment; the supervisor now defines it as empty for Node launches.

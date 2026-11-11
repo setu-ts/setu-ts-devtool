@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, readFile, writeFile, rm, symlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -145,7 +145,20 @@ cli(
   "--dir",
   ".",
 );
-cli("new", "ws", "--workspace", "--runtime", "node", "--yes", "--dir", ".");
+// An explicit base port: the CLI refuses one already bound on this machine,
+// and the port reaches only the manifest, never a catalog file.
+cli(
+  "new",
+  "ws",
+  "--workspace",
+  "--runtime",
+  "node",
+  "--port",
+  "43100",
+  "--yes",
+  "--dir",
+  ".",
+);
 cli(
   "generate",
   "app",
@@ -190,35 +203,48 @@ if (
   )
 )
   throw new Error("The pinned CLI's Node scaffold does not match its exports");
-// A Deno `dev` task depends on its template and style (a dotenv-writing one
-// adds --env-file), so it is read from each scaffold too. A combination the CLI
-// refuses with --devtool contributes nothing.
+// A Deno `dev` task depends on its template and style (the rest, microservice
+// and class-based templates write a dotenv and add --env-file), so it is read
+// from each scaffold too. `--style` applies only to rest and microservice. The
+// one refusal expected is the full-stack starter's, which cannot take the
+// devtool; any other failure stops preparation rather than shrink the catalog.
 const denoTasks = new Set([
   generator.devtoolTasks().dev,
   generator.devtoolTasks(generator.FUNCTIONAL_MODULE_MANIFEST).dev,
 ]);
+const styled = new Set(["rest", "microservice"]);
 for (const template of ["none", ...generator.TEMPLATES])
-  for (const style of ["functional", "class-based"]) {
-    const name = `d-${template}-${style}`;
-    try {
-      cli(
+  for (const style of styled.has(template)
+    ? [undefined, "functional", "class-based"]
+    : [undefined]) {
+    const name = `d-${template}-${style ?? "default"}`;
+    const run = spawnSync(
+      process.execPath,
+      [
+        `${cliRoot}/cli.mjs`,
         "new",
         name,
         "--runtime",
         "deno",
         ...(template === "none" ? [] : ["--template", template]),
-        "--style",
-        style,
+        ...(style === undefined ? [] : ["--style", style]),
         "--devtool",
         "--devtool-port",
         "49191",
         "--yes",
         "--dir",
         ".",
-      );
-    } catch {
+      ],
+      { cwd: scratch, encoding: "utf8", timeout: 120000 },
+    );
+    if (
+      template === "full-stack" &&
+      run.status === 2 &&
+      run.stderr.includes("The devtool therefore cannot be enabled")
+    )
       continue;
-    }
+    if (run.status !== 0)
+      throw new Error(`Template ${template} (${style}) failed to scaffold`);
     const config = await readFile(`${scratch}/${name}/deno.json`, "utf8").catch(
       () => readFile(`${scratch}/${name}/deno.jsonc`, "utf8"),
     );

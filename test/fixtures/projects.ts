@@ -85,7 +85,7 @@ export async function createApp(_env, options = {}) {
 // Fixture application port: ${applicationPort}
 `;
   // The catalog's task with read access, or its dotenv-loading variant (the
-  // class-based template's), which needs a .env beside it.
+  // rest, microservice and class-based templates'), which needs a .env beside it.
   const task = recipes.tasks.find(
     (t) =>
       t.includes("--allow-read") &&

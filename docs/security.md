@@ -88,8 +88,9 @@ environment; it belongs to the verified npm, outside every workspace root, and
 is trusted like the npm executable.
 
 Since framework `0.12.0`, generated scripts load the project's `.env`: Node
-sibling scripts through `--env-file-if-exists=.env`, and the class-based Deno
-`dev` task through `--env-file=.env`. Both runtimes apply a dotenv value only to
+sibling scripts through `--env-file-if-exists=.env`, and the Deno `dev` task of
+every template that writes a dotenv (`rest`, `microservice`, `class-based`)
+through `--env-file=.env`. Both runtimes apply a dotenv value only to
 a variable the environment leaves undefined, so the session ID and key the
 launch sets (and the blank values siblings receive) cannot be replaced; an
 exercise proves pairing with a `.env` that sets both. `NODE_OPTIONS` is
@@ -97,7 +98,12 @@ different: the fixed npm environment leaves it undefined, so a `.env` could
 preload code into every sibling. The supervisor therefore defines
 `NODE_OPTIONS=""` for Node launches, while still refusing any `NODE_OPTIONS`
 the extension host sends; the hostile-configuration exercise writes such a
-`.env` in the root and every member and proves it does not run.
+`.env` in the root and every member and proves it does not run. This is
+hardening matched to the fixed `npm_config_node_options`, not a closed `.env`
+boundary: a sibling's `.env` can still set other variables (`NODE_PATH`, for
+example) for that sibling's own processes. That stays within the model:
+sibling sources are project code the launch confirmation authorizes, preflight
+does not verify them, and siblings receive blank credentials.
 
 Directories above the launch root are outside the project but still reach the
 Node chain. `npm run` searches `node_modules/.bin` of every directory up to `/`
