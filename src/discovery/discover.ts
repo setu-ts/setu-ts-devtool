@@ -88,8 +88,10 @@ export async function discover(roots: readonly string[]): Promise<Discovery> {
         if (manifest.runtime === "bun" || (await bunLock(root)))
           throw new Unsupported();
         const runtime = manifest.runtime === "node" ? "node" : "deno";
+        // Version 2 (framework 0.12.0) renames `transport` to `broker`, which
+        // discovery does not read, and adds the optional member ports below.
         if (
-          manifest.version !== 1 ||
+          (manifest.version !== 1 && manifest.version !== 2) ||
           (manifest.runtime !== undefined &&
             manifest.runtime !== "deno" &&
             manifest.runtime !== "node") ||
@@ -112,8 +114,12 @@ export async function discover(roots: readonly string[]): Promise<Discovery> {
           names.add(m.name);
           const appPort = port(m.port, 1),
             diagnostic =
-              m.devtoolPort === undefined ? null : port(m.devtoolPort, 1024);
-          for (const n of [appPort, diagnostic])
+              m.devtoolPort === undefined ? null : port(m.devtoolPort, 1024),
+            // A member's debugger and frontend dev-server ports (version 2).
+            extra = [m.inspectPort, m.vitePort].map((value) =>
+              value === undefined ? null : port(value, 1),
+            );
+          for (const n of [appPort, diagnostic, ...extra])
             if (n !== null) {
               if (ports.has(n)) throw new Error("INVALID_PROJECT");
               ports.add(n);

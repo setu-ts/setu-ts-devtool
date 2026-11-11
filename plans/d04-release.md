@@ -1,11 +1,12 @@
 # D04 — Free-preview release qualification
 
-Status: planned; rebased 2026-11-05 onto framework `0.12.0` and the merged D06
-(Node applications). It was first written 2026-09-28 against `0.7.0` on JSR and
-rebased 2026-10-29 onto `v0.10.0`. `0.12.0` is not released yet (expected
-2026-11-06): the facts below marked _develop_ were read at framework `develop`
-`703ef0c1` and are re-checked against the release tag before implementation
-starts. This is the single D04 implementation plan. It does not authorize
+Status: in progress. Rebased 2026-11-05 onto framework `0.12.0` and the merged
+D06 (Node applications); it was first written 2026-09-28 against `0.7.0` on JSR
+and rebased 2026-10-29 onto `v0.10.0`. Facts marked _develop_ were read at
+framework `develop` `703ef0c1` and re-checked on 2026-11-11 against the
+`v0.12.0` release commit `5b5d0d0f`: they hold. Step 2 below found two things
+the plan missed: workspace manifests are version 2, and the Deno `dev` task
+catalog must be read from each template's scaffold. This is the single D04 implementation plan. It does not authorize
 publication, a Marketplace listing, a framework change, a push, or a merge.
 
 ## Outcome and support claim
@@ -571,7 +572,14 @@ a separate, explicitly authorized action.
    flags against it, move the pin, regenerate the catalog, define
    `NODE_OPTIONS=""` for Node launches beside the existing npm settings, add the
    `.env` exercises, rerun the
-   D02–D06 suites and obtain an independent review of that commit.
+   D02–D06 suites and obtain an independent review of that commit. Implemented
+   2026-11-11 except the review. The supervisor sets `NODE_OPTIONS` (the host
+   still may not send one); discovery accepts workspace manifest version 2; the
+   preparation step reads each template's Deno `dev` task from the pinned CLI's
+   scaffold, as it already read Node sibling scripts (`--style` applies only to
+   `rest` and `microservice`, so other combinations are refused and skipped).
+   Projects from the published `cli@0.12.0` (Node standalone, Node workspace,
+   Deno class-based with `.env`, Deno workspace) launch, pair, renew and stop.
 3. Implement explicit local/published build modes and public-CLI fixture
    generation for both runtimes against `0.12.0`.
 4. Implement installed UI driving, refusal contexts, trace classification,

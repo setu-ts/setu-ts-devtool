@@ -1,13 +1,13 @@
 # Devtool roadmap
 
-Status, updated 2026-11-05: D01–D03 are implemented and locally verified. D03b
+Status, updated 2026-11-11: D01–D03 are implemented and locally verified. D03b
 (the contract pin moved to framework `v0.10.0`, and session renewal) is
 implemented and independently reviewed. D06 (Node applications) is implemented
 and independently reviewed, and its contract pin moved to the framework
 `v0.11.0` release (2026-10-30), the first that contains M126 (a Node diagnostics
-listener); it merged on 2026-11-04. D04 (the preview release) is next, by the
-maintainer's decision of 2026-10-29; its plan is rebased onto framework
-`0.12.0`, expected on 2026-11-06. The [milestone table](#milestones) is the status record; per-milestone evidence is linked from it.
+listener); it merged on 2026-11-04. D04 (the preview release) is in progress,
+by the maintainer's decision of 2026-10-29: its first commit moves the contract
+pin to framework `v0.12.0` (released 2026-11-07). The [milestone table](#milestones) is the status record; per-milestone evidence is linked from it.
 
 P01–P03 describe product direction, not approved implementation plans. Write a
 canonical plan with acceptance tests before starting each. They were first
@@ -35,11 +35,11 @@ to an application.
 The devtool consumes the framework's authenticated local diagnostics connector
 (M98b) and its native client. Two framework revisions matter:
 
-- **Contract pin** — the framework `v0.11.0` release commit
-  `446d94723cbb0a853dd303022d6c9896ac17bdcd`, recorded in
-  `scripts/framework-pin.json` since D06. D01–D03 were qualified against
-  `26aebd0e` (2026-09-27, M98a–g), D03b against `v0.10.0`, and D06 reran every
-  exercise on this pin.
+- **Contract pin** — the framework `v0.12.0` release commit
+  `5b5d0d0f9f915e90ba9084a47c8e259bbe46897d`, recorded in
+  `scripts/framework-pin.json` since D04's first commit. D01–D03 were qualified
+  against `26aebd0e` (2026-09-27, M98a–g), D03b against `v0.10.0`, D06 against
+  `v0.11.0`, and D04 reran every exercise on this pin.
 - **Framework release `v0.8.0`** — tag at merge commit
   `6520e12e03118a9fc96f893a907aa7f6e3751e59` (2026-10-03). It contains the
   M98h–n observation families and M98o session renewal. D03b consumes M98o;
@@ -50,9 +50,12 @@ The devtool consumes the framework's authenticated local diagnostics connector
   devtool lifecycle (M101f, M113i), not the wire protocol. One later commit on
   framework `develop` (`d409fec8`, unreleased) changes only how connector rate
   buckets are swept internally.
+- **Framework release `v0.12.0`** — tag at commit
+  `5b5d0d0f9f915e90ba9084a47c8e259bbe46897d` (2026-11-07), the current release
+  and the contract pin. Workspace manifests move to version 2, and generated
+  scripts load `.env`; see the [contract register](docs/framework-compatibility.md).
 - **Framework release `v0.11.0`** — tag at commit
-  `446d94723cbb0a853dd303022d6c9896ac17bdcd` (2026-10-30), the current release
-  and the contract pin. It contains M126 (the Node listener and the CLI's Node
+  `446d94723cbb0a853dd303022d6c9896ac17bdcd` (2026-10-30), D06's pin. It contains M126 (the Node listener and the CLI's Node
   `--devtool` arm). The only other diagnostics change is a `redis` trace
   instrumentation kind (M117).
 
@@ -175,7 +178,7 @@ contexts must be refused explicitly.
 | D02  | Implemented; independently reviewed | Explicit launch, pairing, bounded reader, teardown             | D01 + M98a–c + local compatibility evidence                     | [D02 plan](plans/d02-connection.md) |
 | D03  | Implemented; independently reviewed | Composition graph, route/middleware views, request timeline    | D01 fixtures for parallel UI work; D02 for integration          | [D03 plan](plans/d03-inspection.md) |
 | D03b | Implemented; independently reviewed | Session renewal without relaunch                               | D02; contract pin moved to `v0.10.0` (contains M98o)            | [D03b plan](plans/d03b-renewal.md)  |
-| D04  | Planned                             | Security/compatibility exercises, VSIX, free preview docs      | D01–D03b, D06; framework `0.12.0` released; pinned packages     | [D04 plan](plans/d04-release.md)    |
+| D04  | In progress; pin moved to `v0.12.0` | Security/compatibility exercises, VSIX, free preview docs      | D01–D03b, D06; framework `0.12.0` released; pinned packages     | [D04 plan](plans/d04-release.md)    |
 | D06  | Implemented; independently reviewed | Node applications: npm project discovery, launch under `tsx`   | D02; framework M126 released; pin moved to that release         | [D06 plan](plans/d06-node.md)       |
 | D05  | Direction only                      | Health summary, generator/task UI                              | D04; separate plan                                              |                                     |
 | P01  | Direction only                      | Live analysis, multi-app workflows                             | D04; separate plan                                              |                                     |

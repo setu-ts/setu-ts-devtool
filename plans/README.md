@@ -19,5 +19,6 @@ and the canonical plan for each.
    after D04.
 7. [D06 Node applications](d06-node.md): npm project discovery and launch under
    `tsx`, pinned to framework `v0.11.0`, the first release that contains M126.
+   D04 moved the pin to `v0.12.0`.
 
 Capability-specific inspectors (P03) remain follow-on work.

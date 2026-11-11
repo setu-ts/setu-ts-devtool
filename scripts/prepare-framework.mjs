@@ -190,6 +190,43 @@ if (
   )
 )
   throw new Error("The pinned CLI's Node scaffold does not match its exports");
+// A Deno `dev` task depends on its template and style (a dotenv-writing one
+// adds --env-file), so it is read from each scaffold too. A combination the CLI
+// refuses with --devtool contributes nothing.
+const denoTasks = new Set([
+  generator.devtoolTasks().dev,
+  generator.devtoolTasks(generator.FUNCTIONAL_MODULE_MANIFEST).dev,
+]);
+for (const template of ["none", ...generator.TEMPLATES])
+  for (const style of ["functional", "class-based"]) {
+    const name = `d-${template}-${style}`;
+    try {
+      cli(
+        "new",
+        name,
+        "--runtime",
+        "deno",
+        ...(template === "none" ? [] : ["--template", template]),
+        "--style",
+        style,
+        "--devtool",
+        "--devtool-port",
+        "49191",
+        "--yes",
+        "--dir",
+        ".",
+      );
+    } catch {
+      continue;
+    }
+    const config = await readFile(`${scratch}/${name}/deno.json`, "utf8").catch(
+      () => readFile(`${scratch}/${name}/deno.jsonc`, "utf8"),
+    );
+    const task = JSON.parse(config).tasks?.dev;
+    if (typeof task !== "string")
+      throw new Error(`Template ${template} (${style}) rendered no dev task`);
+    denoTasks.add(task);
+  }
 await rm(scratch, { recursive: true, force: true });
 // Node test fixtures run the prepared sources under tsx; their third-party
 // imports are installed once, at the versions the framework locks.
@@ -242,10 +279,7 @@ const recipes = {
   ),
   runner: variants(generator.workspaceDevRunner(profile).contents),
   rootTask: profile.runAll,
-  tasks: [
-    generator.devtoolTasks().dev,
-    generator.devtoolTasks(generator.FUNCTIONAL_MODULE_MANIFEST).dev,
-  ],
+  tasks: [...denoTasks].sort(),
   node,
 };
 await writeFile(

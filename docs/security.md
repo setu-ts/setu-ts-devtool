@@ -87,6 +87,18 @@ installation directory is still read and cannot be overridden from the
 environment; it belongs to the verified npm, outside every workspace root, and
 is trusted like the npm executable.
 
+Since framework `0.12.0`, generated scripts load the project's `.env`: Node
+sibling scripts through `--env-file-if-exists=.env`, and the class-based Deno
+`dev` task through `--env-file=.env`. Both runtimes apply a dotenv value only to
+a variable the environment leaves undefined, so the session ID and key the
+launch sets (and the blank values siblings receive) cannot be replaced; an
+exercise proves pairing with a `.env` that sets both. `NODE_OPTIONS` is
+different: the fixed npm environment leaves it undefined, so a `.env` could
+preload code into every sibling. The supervisor therefore defines
+`NODE_OPTIONS=""` for Node launches, while still refusing any `NODE_OPTIONS`
+the extension host sends; the hostile-configuration exercise writes such a
+`.env` in the root and every member and proves it does not run.
+
 Directories above the launch root are outside the project but still reach the
 Node chain. `npm run` searches `node_modules/.bin` of every directory up to `/`
 before the verified node, so preflight requires an executable

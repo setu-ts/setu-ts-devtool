@@ -25,6 +25,39 @@ for (const runtime of ["deno", "node"] as const)
     );
 
 test(
+  "a Deno project's .env cannot replace the launch's session pair",
+  { timeout: 60000 },
+  async () => {
+    // The class-based template's dev task loads .env (framework 0.12.0).
+    const fixture = await preparedProject(false, { envFile: true });
+    await writeFile(
+      join(fixture.root, ".env"),
+      `SETU_DEVTOOL_SESSION_ID=${"0".repeat(32)}\nSETU_DEVTOOL_SESSION_KEY=${"1".repeat(64)}\n`,
+    );
+    const previous = process.env.PORT;
+    process.env.PORT = String(fixture.appPort);
+    const session = new SessionController(
+      resolve("dist/supervisor.mjs"),
+      () => {},
+    );
+    try {
+      const project = (await discover([fixture.root])).projects[0];
+      assert.ok(project);
+      const descriptor = await prepareLaunch(project, fixture.port);
+      const executable = await resolveDeno(undefined, [fixture.root]);
+      await session.start(async () => ({ descriptor, executable }));
+      // Pairing succeeds only with the launch's own pair.
+      assert.equal(session.status().state, "Live");
+    } finally {
+      await session.stop();
+      if (previous === undefined) delete process.env.PORT;
+      else process.env.PORT = previous;
+      await rm(fixture.root, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
   "occupied port refuses launch; failed startup requires a fresh explicit launch",
   { timeout: 20000 },
   async () => {

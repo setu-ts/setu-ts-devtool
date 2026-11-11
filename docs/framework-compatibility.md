@@ -1,10 +1,10 @@
 # Framework compatibility and contract register
 
 Source baseline: Setu-TS commit
-[`446d94723cbb0a853dd303022d6c9896ac17bdcd`](https://github.com/setu-ts/setu-ts/commit/446d94723cbb0a853dd303022d6c9896ac17bdcd),
-the framework `v0.11.0` release commit (2026-10-30), the first release that
-contains M126 (setu-ts#521). D06 was built against the `develop` merge of M126
-(`4e26f834`, 2026-10-29) and moved to this release before merging. D03b qualified the `v0.10.0` release commit
+[`5b5d0d0f9f915e90ba9084a47c8e259bbe46897d`](https://github.com/setu-ts/setu-ts/commit/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d),
+the framework `v0.12.0` release commit (2026-11-07), moved by D04's first
+commit. D06 pinned `v0.11.0` (`446d9472`), the first release with M126
+(setu-ts#521), after building against its `develop` merge (`4e26f834`). D03b qualified the `v0.10.0` release commit
 `d7a04734`; `26aebd0e` (2026-09-27) qualified D01–D03. The pin is an
 integration reference, not a minimum supported release; manifest versions and
 `@since` comments do not establish availability.
@@ -19,6 +19,27 @@ release, the only change on the diagnostics surface is `redis` (node-redis,
 M117) added to the trace instrumentation vocabulary; the bundled client at the
 pin accepts it, and the devtool keeps no list of its own. The development entry,
 the workspace runner and the npm script are unchanged.
+
+**`v0.12.0`.** Measured against `v0.11.0` and the published `cli@0.12.0`
+(2026-11-11):
+
+- `setu.workspace.json` is **version 2**: `broker`/`brokerUrl` replace
+  `transport`/`transportUrl`, and members may carry `inspectPort`, `vitePort`,
+  `rpc` and `devBasePort`. Discovery accepts versions 1 and 2, ignores the bus
+  fields as before, and validates `inspectPort`/`vitePort` as ports that must not
+  collide with any application or diagnostics port.
+- Node sibling scripts (`start:dev`, `start`, `start:debug`) gain
+  `--import ./instrumentation.mjs` and `--env-file-if-exists=.env`; the Node
+  `dev` script stays `tsx main.dev.ts`. Deno `dev` tasks of templates that write a
+  dotenv (`class-based`) gain `--env-file=.env`. Node and Deno load a dotenv
+  value only for a variable the environment leaves undefined, so the session pair
+  cannot be replaced, but `NODE_OPTIONS` was undefined under the fixed npm
+  environment; the supervisor now defines it as empty for Node launches.
+- The development entry wraps startup in a `boot()` that reports a failure and
+  exits; it still reads only the session ID and key. The workspace runner's
+  readiness probe gains a 1 s timeout. The Node listener evicts idle untrusted
+  sockets before trusted ones. The trace protocol, collector, client and the
+  locked `hono`/`tsx`/Prettier versions are otherwise unchanged.
 
 This register replaces the earlier M98 proposal baseline. It records observed
 implementation behavior and extension requirements. D02 now has
@@ -37,13 +58,13 @@ private framework modules into the extension.
 
 | Source                                                                                                                                                                                                                                                                                                                      | Implemented surface                                                   | Consumer                  |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------- |
-| [Common diagnostics types](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/packages/common/src/services/diagnostics.ts) and [application interface](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/packages/common/src/plugin.ts)                        | Optional `IApplication.diagnostics`, snapshot and cursor-based reader | D02 adapter, D03 views    |
-| [Kernel collector](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/packages/kernel/src/diagnostics/collector.ts) and [projection rules](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/packages/kernel/src/diagnostics/projection.ts)                    | Opt-in collection, exact label approvals, bounded topology/events     | D03 interpretation        |
-| [Connector exports](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/packages/diagnostics-plugin/src/index.ts) and [interfaces](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/packages/diagnostics-plugin/src/interfaces/index.ts)                       | Plugin and injected native client                                     | D02 launch/client adapter |
-| [Client implementation](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/packages/diagnostics-plugin/src/client/client.ts) and [protocol validation](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/packages/diagnostics-plugin/src/protocol/protocol.ts) | Authenticated, serialized reads; limitations below                    | D02 connection policy     |
-| [Protocol v1](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/docs/diagnostics-protocol.md) and [plugin lifecycle](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/packages/diagnostics-plugin/src/plugin/diagnostics-plugin.ts)                          | Signed loopback HTTP, finite sessions, teardown                       | D02 trust boundary        |
-| [Development entry](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/packages/cli/src/devtool/dev-entry.ts) and [enable planner](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/packages/cli/src/devtool/planner.ts)                                      | M98c `main.dev.ts`, `dev` task and credential reads                   | D02 preflight/launch      |
-| [Workspace manifest](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/packages/cli/src/workspace/manifest.ts) and [development runner](https://github.com/setu-ts/setu-ts/blob/446d94723cbb0a853dd303022d6c9896ac17bdcd/packages/cli/src/workspace/dev-runner.ts)                           | Member `devtoolPort`, selection and credential isolation              | D01 discovery, D02 launch |
+| [Common diagnostics types](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/common/src/services/diagnostics.ts) and [application interface](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/common/src/plugin.ts)                        | Optional `IApplication.diagnostics`, snapshot and cursor-based reader | D02 adapter, D03 views    |
+| [Kernel collector](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/kernel/src/diagnostics/collector.ts) and [projection rules](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/kernel/src/diagnostics/projection.ts)                    | Opt-in collection, exact label approvals, bounded topology/events     | D03 interpretation        |
+| [Connector exports](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/diagnostics-plugin/src/index.ts) and [interfaces](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/diagnostics-plugin/src/interfaces/index.ts)                       | Plugin and injected native client                                     | D02 launch/client adapter |
+| [Client implementation](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/diagnostics-plugin/src/client/client.ts) and [protocol validation](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/diagnostics-plugin/src/protocol/protocol.ts) | Authenticated, serialized reads; limitations below                    | D02 connection policy     |
+| [Protocol v1](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/docs/diagnostics-protocol.md) and [plugin lifecycle](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/diagnostics-plugin/src/plugin/diagnostics-plugin.ts)                          | Signed loopback HTTP, finite sessions, teardown                       | D02 trust boundary        |
+| [Development entry](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/cli/src/devtool/dev-entry.ts) and [enable planner](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/cli/src/devtool/planner.ts)                                      | M98c `main.dev.ts`, `dev` task and credential reads                   | D02 preflight/launch      |
+| [Workspace manifest](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/cli/src/workspace/manifest.ts) and [development runner](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/cli/src/workspace/dev-runner.ts)                           | Member `devtoolPort`, selection and credential isolation              | D01 discovery, D02 launch |
 
 ## M98a: data and interpretation
 
@@ -249,7 +270,7 @@ validates them and exits with a value-free message when missing/malformed. It
 passes `maxSessionLifetimeMs: 28_800_000` to the plugin, and a composition probe
 plugin makes it exit when `setu.config.ts` did not pass the devtool composition
 through (M101f); that message names the CLI at the pin,
-`npm:@setu-ts/cli@0.11.0`. An entry or workspace runner written by an earlier CLI
+`npm:@setu-ts/cli@0.12.0`. An entry or workspace runner written by an earlier CLI
 therefore differs from the catalog, and preflight refuses it as a stale
 scaffold. It
 never generates credentials, writes an env file, or prints their values. The
@@ -274,12 +295,12 @@ configuration and verify it against the prepared project; do not execute or
 import TypeScript to discover a port, scan listeners, or assume every project
 uses the default.
 
-For workspaces, read bounded `setu.workspace.json` version 1. Older manifests
+For workspaces, read bounded `setu.workspace.json` version 1 or 2. Older manifests
 can omit `runtime` (the CLI defaults it to Deno). Member `devtoolPort` is
 optional; absence means no recorded diagnostics enablement. It is not a fixed
 offset from the application port. Allocation considers application and
 diagnostics ports; bind availability remains a launch-time concern. Do not
-display `transportUrl`, which can contain credentials.
+display `transportUrl` or `brokerUrl`, which can contain credentials.
 
 Launch root `deno task dev` with the pair and selected `SETU_DEVTOOL_MEMBER`.
 The runner:
@@ -316,7 +337,8 @@ A Node workspace has `"runtime": "node"` in `setu.workspace.json`, a root
 `package.json` with `"dev": "node scripts/dev.mjs"` and npm `workspaces`, and
 members under `apps/<name>` with their own `package.json`. The runner starts the
 selected member with `npm run dev` and every other member with
-`npm run start:dev`. That is `tsx watch main.ts`, or `tsx dev.ts` for the
+`npm run start:dev`. That is `tsx watch --import ./instrumentation.mjs
+--env-file-if-exists=.env main.ts`, or the same flags before `dev.ts` for the
 full-stack template. It sets the three session variables to empty strings for
 siblings and detaches no child while a member is selected. It spawns the bare
 name `npm`, so the launch `PATH` leads with the verified Node directory.
@@ -325,6 +347,7 @@ name `npm`, so the launch `PATH` leads with the verified Node directory.
 | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | npm runs the script through a shell and reads `.npmrc`                                                                                                   | Fixed npm environment: no pre/post scripts, `/bin/sh`, `node_options` a single space, no update/fund/audit; inherited npm settings removed                 |
 | An empty `npm_config_node_options` does not override a project `.npmrc` (measured, npm 11.19.1)                                                          | A single space, which does                                                                                                                                 |
+| With that setting npm leaves `NODE_OPTIONS` undefined, so a sibling's `--env-file-if-exists=.env` could supply one (framework 0.12.0)                    | The supervisor defines `NODE_OPTIONS=""` for Node launches; the extension host still may not pass one                                                      |
 | Process chain: npm → `tsx` CLI → application `node`, one group (`/bin/sh` execs the single command)                                                      | Existing supervisor group teardown; exercised with an externally killed npm                                                                                |
 | `.npmrc` `workspace`/`workspaces` (directly or through another config file) selects which package's script runs                                          | `npm --no-workspaces run dev`; preflight refuses those keys and any key npm reads differently from its text                                                |
 | `npm run` puts `node_modules/.bin` of every directory up to `/` ahead of the verified node on `PATH`; the chain looks up `node`, `npm` and `tsx` by name | Preflight requires an executable `node_modules/.bin/tsx` in the launch root and refuses a `node` or `npm` in `node_modules/.bin` of any directory above it |
