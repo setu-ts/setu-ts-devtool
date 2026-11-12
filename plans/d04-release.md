@@ -237,16 +237,25 @@ and rebuilds `dist`, copies the allowlist into a fresh staging root, and invokes
 
 ```text
 [Content_Types].xml
-_rels/.rels
 extension.vsixmanifest
-extension/package.json
-extension/README.md
 extension/dist/THIRD_PARTY_NOTICES.txt
 extension/dist/extension.cjs
 extension/dist/supervisor.mjs
 extension/dist/webview/main.js
 extension/dist/webview/style.css
+extension/package.json
+extension/readme.md
 ```
+
+Measured with `@vscode/vsce@4.0.0` on 2026-11-12: it writes no `_rels/.rels`
+and stores the README as `extension/readme.md`, so the list above replaces the
+earlier one that named both. The staged `package.json` keeps only manifest keys
+(no `scripts`, `devDependencies`, `dependencies`, `c8` or `private`), and the
+source manifest gains a `repository` field because VSCE refuses to package a
+README with relative links without one. VSCE runs with `--skip-license`: the
+archive carries no separate licence file, and the manifest names MIT. yazl 2.5.1
+has no level option; it uses zlib's default, which is level 6. Both the
+canonicalizer and the auditor verify every entry's CRC-32, which yauzl does not.
 
 The auditor rejects duplicate, directory, absolute, backslash, traversal,
 symlink and unexpected entries; missing entries; executable mode; source maps;
@@ -567,7 +576,15 @@ a separate, explicitly authorized action.
 
 1. Commit this corrected plan. Implement importable deterministic package,
    audit, evidence-schema and unit-test infrastructure; keep product behavior
-   unchanged. This can start before `0.12.0` is released.
+   unchanged. This can start before `0.12.0` is released. Implemented
+   2026-11-12: `scripts/release/package-vsix.mjs`, `audit-vsix.mjs` and
+   `evidence.mjs`, with `npm run test:release-unit` at 90% per file. The
+   auditor parses bundles with esbuild, so recipe text that names `Deno` is not
+   mistaken for a reference. `scripts/build.mjs` refuses `--framework=published`
+   until step 3, and packaging refuses anything but published provenance. Run on
+   today's local build, the audit fails only on what later steps remove: the
+   supervisor's source map and the checkout-commit notices (step 3) and the
+   development README (step 7).
 2. When `v0.12.0` is tagged: re-check this plan's _develop_ facts and the CLI
    flags against it, move the pin, regenerate the catalog, define
    `NODE_OPTIONS=""` for Node launches beside the existing npm settings, add the

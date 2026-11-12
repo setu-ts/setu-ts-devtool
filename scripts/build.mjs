@@ -10,6 +10,14 @@ import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { preparedFrameworkSha256 } from "./framework-integrity.mjs";
+// The published mode arrives with D04 step 3. Until then refuse it rather than
+// produce a local-framework build that packaging would take for a release.
+if (
+  process.argv.some(
+    (arg) => arg.startsWith("--framework=") && arg !== "--framework=local",
+  )
+)
+  throw new Error("Only --framework=local is implemented");
 const provenance = JSON.parse(
   await readFile(".tmp/artifacts/provenance.json", "utf8"),
 );

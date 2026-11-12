@@ -1,0 +1,76 @@
+// The common shape of every D04 evidence record (plans/d04-release.md,
+// "Egress, stress, crash, and cleanup exercises"). Harnesses write records;
+// the evidence checker refuses any that does not validate.
+
+const HEX64 = /^[0-9a-f]{64}$/;
+const HEX40 = /^[0-9a-f]{40}$/;
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
+/** Evidence paths are relative to .tmp/release/d04/evidence. */
+const RELATIVE = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+$/;
+
+export const CONTEXTS = [
+  "trusted",
+  "restricted",
+  "virtual",
+  "web",
+  "remote-ssh",
+  "windows",
+  "macos",
+  "packaging",
+  "refusal",
+];
+export const CLEANUP = ["complete", "survivors-recorded", "not-applicable"];
+
+const string = (value) => typeof value === "string" && value !== "";
+
+/** Field → predicate. Every field is required. */
+const FIELDS = {
+  candidateSha256: (v) => HEX64.test(v),
+  releaseSetSha256: (v) => HEX64.test(v),
+  sourceCommit: (v) => HEX40.test(v),
+  fixtureSha256: (v) => v === null || HEX64.test(v),
+  command: (v) => Array.isArray(v) && v.length > 0 && v.every(string),
+  exitStatus: (v) => Number.isInteger(v),
+  startedAt: (v) => ISO.test(v),
+  endedAt: (v) => ISO.test(v),
+  product: (v) => v === null || string(v),
+  versions: (v) =>
+    v !== null &&
+    typeof v === "object" &&
+    ["editor", "node", "electron", "os", "arch"].every(
+      (key) => v[key] === null || string(v[key]),
+    ),
+  context: (v) => CONTEXTS.includes(v),
+  bounds: (v) =>
+    v !== null &&
+    typeof v === "object" &&
+    !Array.isArray(v) &&
+    Object.values(v).every((n) => typeof n === "number" && Number.isFinite(n)),
+  cleanup: (v) => CLEANUP.includes(v),
+  logs: (v) => Array.isArray(v) && v.every((p) => RELATIVE.test(p)),
+  result: (v) => v === "pass" || v === "fail",
+};
+
+/** Returns the problems with one record; empty when it is valid. */
+export function validateEvidence(record) {
+  if (record === null || typeof record !== "object" || Array.isArray(record))
+    return ["record is not an object"];
+  const problems = [];
+  for (const [field, valid] of Object.entries(FIELDS))
+    if (!(field in record)) problems.push(`${field} is missing`);
+    else if (!valid(record[field])) problems.push(`${field} is invalid`);
+  for (const field of Object.keys(record))
+    if (!(field in FIELDS)) problems.push(`${field} is not an evidence field`);
+  if (
+    problems.length === 0 &&
+    Date.parse(record.endedAt) < Date.parse(record.startedAt)
+  )
+    problems.push("endedAt precedes startedAt");
+  if (
+    problems.length === 0 &&
+    record.result === "pass" &&
+    record.exitStatus !== 0
+  )
+    problems.push("a passing record has a non-zero exit status");
+  return problems;
+}
