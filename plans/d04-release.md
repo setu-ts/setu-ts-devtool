@@ -688,6 +688,21 @@ a separate, explicitly authorized action.
      outcome S12 requires.
 5. Run normal and release coverage/build/audit/reproducibility jobs. Inspect the
    per-file tables, package entries, locks, hashes and forbidden-content scan.
+   Done 2026-11-16: `npm run test:reproducible-vsix` (`reproduce-vsix.mjs`)
+   built `77987e90cf94e06e883ec822b3feb5334b9a0a4b50e4d6ceae77ffcf7cd11ece`
+   from two `git archive` extractions of `49e0c47` (131 files, verified
+   against the clean tree's manifest), identical in every one of the nine
+   entries and equal to the canonical package; the `release-static` CI job runs
+   the same sequence. Both locks resolve every package (384 and 35) from
+   `registry.npmjs.org` with integrity. Release and normal coverage are at or
+   above 90% per file. The audit passes except for the development README
+   (`.tmp/` and `setuDevtool.sample`), which step 7 replaces; until then the
+   `release-static` job fails at its last step, as intended. Finding: a
+   Deno fixture whose frozen `deno.lock` has an altered integrity value still
+   starts, because Deno reuses its cached package and checks integrity only on
+   download; a frozen lock refuses dependency changes, not altered entries. What
+   refuses a changed lock on both runtimes is `restoreFixture`'s comparison
+   with the lock hash in published provenance, before any launch.
 6. Run every required editor/context row, write `docs/d04-validation.md`, and
    obtain an independent security review of the exact candidate VSIX SHA-256.
    The reviewer re-runs the audit and one installed workflow and validates the
