@@ -38,6 +38,17 @@ the workspace runner and the npm script are unchanged.
   value only for a variable the environment leaves undefined, so the session pair
   cannot be replaced, but `NODE_OPTIONS` was undefined under the fixed npm
   environment; the supervisor now defines it as empty for Node launches.
+- `setu devtool enable` formats a Node entry with the project's own Prettier
+  settings (`printWidth` 100), so it differs from `setu new --devtool`'s
+  rendering in one wrapped line. Both are what a user's project holds, so the
+  Node catalog carries both renderings, standalone and member (D06 carried only
+  the `new` rendering, and would have refused every enabled Node project). The
+  catalog no longer seeds a Deno task from the source-only
+  `devtoolTasks(FUNCTIONAL_MODULE_MANIFEST)`: no 0.12.0 scaffold writes it,
+  because every dotenv template adds `--env-file`. The published preparation
+  checks this by scaffolding every template and style on both runtimes, enabled
+  both ways, standalone and as a workspace member, and requires the result to
+  equal the source-pin catalog.
 - The development entry wraps startup in a `boot()` that reports a failure and
   exits; it still reads only the session ID and key. The workspace runner's
   readiness probe gains a 1 s timeout. The Node listener evicts idle untrusted

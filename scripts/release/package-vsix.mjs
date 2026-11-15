@@ -290,7 +290,7 @@ export async function packageVsix(options = {}) {
   return sha256(canonical);
 }
 
-/** The release build lands in step 3; until then packaging refuses. */
+/** The release build: published framework only (scripts/build.mjs). */
 export function releaseBuild(root, run = spawnSync) {
   const result = run(
     process.execPath,

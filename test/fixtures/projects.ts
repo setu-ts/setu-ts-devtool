@@ -84,12 +84,11 @@ export async function createApp(_env, options = {}) {
 }
 // Fixture application port: ${applicationPort}
 `;
-  // The catalog's task with read access, or its dotenv-loading variant (the
-  // rest, microservice and class-based templates'), which needs a .env beside it.
+  // The catalog's minimal task, or the dotenv-loading one the rest,
+  // microservice and class-based templates write, which needs a .env beside
+  // it. Since 0.12.0 every read-access task also loads a dotenv.
   const task = recipes.tasks.find(
-    (t) =>
-      t.includes("--allow-read") &&
-      t.includes("--env-file") === (options.envFile ?? false),
+    (t) => t.includes("--env-file") === (options.envFile ?? false),
   )!;
   if (workspace) {
     await mkdir(join(root, "scripts"), { recursive: true });

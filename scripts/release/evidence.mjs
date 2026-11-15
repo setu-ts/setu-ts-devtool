@@ -25,7 +25,8 @@ const string = (value) => typeof value === "string" && value !== "";
 
 /** Field → predicate. Every field is required. */
 const FIELDS = {
-  candidateSha256: (v) => HEX64.test(v),
+  // Null only before a candidate exists: preparation-time refusal records.
+  candidateSha256: (v) => v === null || HEX64.test(v),
   releaseSetSha256: (v) => HEX64.test(v),
   sourceCommit: (v) => HEX40.test(v),
   fixtureSha256: (v) => v === null || HEX64.test(v),
@@ -60,7 +61,17 @@ export function validateEvidence(record) {
     if (!(field in record)) problems.push(`${field} is missing`);
     else if (!valid(record[field])) problems.push(`${field} is invalid`);
   for (const field of Object.keys(record))
-    if (!(field in FIELDS)) problems.push(`${field} is not an evidence field`);
+    if (!(field in FIELDS) && field !== "detail")
+      problems.push(`${field} is not an evidence field`);
+  if (
+    "detail" in record &&
+    (record.detail === null ||
+      typeof record.detail !== "object" ||
+      Array.isArray(record.detail))
+  )
+    problems.push("detail is invalid");
+  if (record.candidateSha256 === null && record.context !== "refusal")
+    problems.push("only a refusal record may precede the candidate");
   if (
     problems.length === 0 &&
     Date.parse(record.endedAt) < Date.parse(record.startedAt)

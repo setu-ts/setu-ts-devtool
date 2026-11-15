@@ -365,8 +365,8 @@ test("notices: no checkout commit, and every published package named", async () 
   await fails(await canonical(), /do not name @setu-ts\/kernel@0\.12\.0/, {
     provenance: {
       ...provenance,
-      packages: [
-        ...provenance.packages,
+      bundled: [
+        ...provenance.bundled,
         { name: "@setu-ts/kernel", version: "0.12.0" },
       ],
     },

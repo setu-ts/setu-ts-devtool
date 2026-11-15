@@ -2,7 +2,7 @@
 // one thing from here.
 export const provenance = {
   kind: "published",
-  packages: [
+  bundled: [
     { name: "@setu-ts/common", version: "0.12.0" },
     { name: "@setu-ts/diagnostics-plugin", version: "0.12.0" },
   ],

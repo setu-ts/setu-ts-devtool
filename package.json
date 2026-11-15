@@ -93,17 +93,20 @@
     }
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "build:dev": "node scripts/build.mjs --dev",
+    "build": "node scripts/build.mjs --framework=local",
+    "build:local": "node scripts/build.mjs --framework=local",
+    "build:release": "node scripts/build.mjs --framework=published",
+    "build:dev": "node scripts/build.mjs --framework=local --dev",
     "check": "tsc --noEmit",
-    "test": "node scripts/build.mjs --tests && node --test out/unit/*.test.cjs",
+    "test": "node scripts/build.mjs --framework=local --tests && node --test out/unit/*.test.cjs",
     "test:host": "node scripts/host-test.mjs",
-    "test:webview": "node scripts/build.mjs --webview-tests && node --test out/webview/*.test.cjs",
+    "test:webview": "node scripts/build.mjs --framework=local --webview-tests && node --test out/webview/*.test.cjs",
     "format": "node node_modules/prettier/bin/prettier.cjs --write src test webview scripts package.json tsconfig.json plans/d01-foundation.md plans/d02-connection.md plans/d03-inspection.md plans/d03b-renewal.md plans/d04-release.md plans/d06-node.md plans/README.md README.md ROADMAP.md docs/d01-validation.md docs/d03-validation.md docs/d03-security-review.md docs/d03b-validation.md docs/d03b-security-review.md docs/d06-validation.md docs/d06-security-review.md docs/d04-security-review.md docs/security.md .github .vscode docs/architecture.md docs/framework-compatibility.md docs/d02-contract-audit.md docs/d02-validation.md docs/d02-security-review.md",
     "format:check": "node node_modules/prettier/bin/prettier.cjs --check src test webview scripts package.json tsconfig.json plans/d01-foundation.md plans/d02-connection.md plans/d03-inspection.md plans/d03b-renewal.md plans/d04-release.md plans/d06-node.md plans/README.md README.md ROADMAP.md docs/d01-validation.md docs/d03-validation.md docs/d03-security-review.md docs/d03b-validation.md docs/d03b-security-review.md docs/d06-validation.md docs/d06-security-review.md docs/d04-security-review.md docs/security.md .github .vscode docs/architecture.md docs/framework-compatibility.md docs/d02-contract-audit.md docs/d02-validation.md docs/d02-security-review.md",
     "prepare:framework": "node scripts/prepare-framework.mjs",
-    "test:integration": "node scripts/build.mjs --integration && node --test out/integration/*.test.cjs",
-    "test:coverage": "node scripts/build.mjs --tests --integration --webview-tests && c8 node --test out/unit/*.test.cjs out/integration/*.test.cjs out/webview/*.test.cjs",
+    "prepare:published-framework": "node scripts/release/prepare-published-framework.mjs",
+    "test:integration": "node scripts/build.mjs --framework=local --integration && node --test out/integration/*.test.cjs",
+    "test:coverage": "node scripts/build.mjs --framework=local --tests --integration --webview-tests && c8 node --test out/unit/*.test.cjs out/integration/*.test.cjs out/webview/*.test.cjs",
     "test:release-unit": "c8 --config test/release/c8.json node --test test/release/*.test.mjs",
     "package:vsix": "node scripts/release/package-vsix.mjs",
     "audit:vsix": "node scripts/release/audit-vsix.mjs"
@@ -112,6 +115,8 @@
     "jsonc-parser": "3.3.1"
   },
   "devDependencies": {
+    "@setu-ts/common": "0.12.0",
+    "@setu-ts/diagnostics-plugin": "0.12.0",
     "@types/node": "24.19.0",
     "@types/vscode": "1.138.0",
     "@vscode/vsce": "4.0.0",

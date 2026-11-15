@@ -47,7 +47,7 @@ await build({
 });
 await build({
   stdin: {
-    contents: `export { renderDevEntry } from './packages/cli/src/devtool/dev-entry.ts'; export { workspaceDevRunner } from './packages/cli/src/workspace/dev-runner.ts'; export { workspaceProfile } from './packages/cli/src/workspace/runtime-profile.ts'; export { devtoolTasks } from './packages/cli/src/templates/project-files.ts'; export { FUNCTIONAL_MODULE_MANIFEST } from './packages/cli/src/templates/module-seam.ts'; export { NODE_DEVTOOL_DEV_SCRIPT } from './packages/cli/src/devtool/npm-manifest.ts'; export { TEMPLATES } from './packages/cli/src/constants.ts';`,
+    contents: `export { renderDevEntry } from './packages/cli/src/devtool/dev-entry.ts'; export { workspaceDevRunner } from './packages/cli/src/workspace/dev-runner.ts'; export { workspaceProfile } from './packages/cli/src/workspace/runtime-profile.ts'; export { devtoolTasks } from './packages/cli/src/templates/project-files.ts'; export { NODE_DEVTOOL_DEV_SCRIPT } from './packages/cli/src/devtool/npm-manifest.ts'; export { TEMPLATES } from './packages/cli/src/constants.ts';`,
     resolveDir: root,
   },
   outfile: ".tmp/artifacts/generator.mjs",
@@ -186,9 +186,29 @@ for (const template of ["none", ...generator.TEMPLATES]) {
     throw new Error(`Template ${template} rendered no start:dev script`);
   siblingScripts.add(script);
 }
+// `setu devtool enable` formats a Node entry with the project's own Prettier
+// settings, so its rendering differs from `setu new --devtool`'s (measured on
+// cli@0.12.0). Both are what a user's project can hold. A member enabled at
+// another port is compared at the placeholder, as entryMatches compares it.
+cli("new", "app-enabled", "--runtime", "node", "--yes", "--dir", ".");
+cli("devtool", "enable", "--devtool-port", "49191", "--dir", "app-enabled");
+cli("generate", "app", "plain", "--dir", "ws");
+cli("devtool", "enable", "plain", "--devtool-port", "49192", "--dir", "ws");
+const atPlaceholder = (entry) =>
+  entry.replace(/\n {2}port: \d+, \/\/ IPv4/, "\n  port: 49191, // IPv4");
 const node = {
-  standalone: [await text("app/main.dev.ts")],
-  member: [await text("ws/apps/api/main.dev.ts")],
+  standalone: [
+    ...new Set([
+      await text("app/main.dev.ts"),
+      await text("app-enabled/main.dev.ts"),
+    ]),
+  ],
+  member: [
+    ...new Set([
+      await text("ws/apps/api/main.dev.ts"),
+      atPlaceholder(await text("ws/apps/plain/main.dev.ts")),
+    ]),
+  ],
   runner: [await text("ws/scripts/dev.mjs")],
   rootScript: (await json("ws/package.json")).scripts?.dev,
   devScript: (await json("app/package.json")).scripts?.dev,
@@ -208,10 +228,10 @@ if (
 // from each scaffold too. `--style` applies only to rest and microservice. The
 // one refusal expected is the full-stack starter's, which cannot take the
 // devtool; any other failure stops preparation rather than shrink the catalog.
-const denoTasks = new Set([
-  generator.devtoolTasks().dev,
-  generator.devtoolTasks(generator.FUNCTIONAL_MODULE_MANIFEST).dev,
-]);
+// devtoolTasks(FUNCTIONAL_MODULE_MANIFEST) is no longer seeded: no 0.12.0
+// scaffold writes it (every dotenv template adds --env-file), and the
+// published preparation derives the catalog from scaffolds only.
+const denoTasks = new Set([generator.devtoolTasks().dev]);
 const styled = new Set(["rest", "microservice"]);
 for (const template of ["none", ...generator.TEMPLATES])
   for (const style of styled.has(template)
@@ -316,6 +336,7 @@ await writeFile(
   ".tmp/artifacts/provenance.json",
   JSON.stringify(
     {
+      kind: "local",
       commit: pin.commit,
       archiveSha256: sha256(archive),
       frameworkSha256: await preparedFrameworkSha256(root),

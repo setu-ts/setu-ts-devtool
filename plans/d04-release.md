@@ -598,7 +598,23 @@ a separate, explicitly authorized action.
    Projects from the published `cli@0.12.0` (Node standalone, Node workspace,
    Deno class-based with `.env`, Deno workspace) launch, pair, renew and stop.
 3. Implement explicit local/published build modes and public-CLI fixture
-   generation for both runtimes against `0.12.0`.
+   generation for both runtimes against `0.12.0`. Implemented 2026-11-15:
+   `scripts/framework-release.json`, `scripts/release/cli/` (its lock resolves
+   `prettier` 3.10.1; the generated files are unchanged by it),
+   `prepare-published-framework.mjs`, `published-framework.mjs` and
+   `release-build.mjs`; `scripts/build.mjs` takes exactly one
+   `--framework=local|published`, and the release build ships no supervisor map
+   and names each bundled package by version, registry URL and integrity. The
+   catalog sweep found that `setu devtool enable` writes a second Node entry
+   rendering (fixed in both preparations; see the compatibility register) and
+   that the source-pin seed `devtoolTasks(FUNCTIONAL_MODULE_MANIFEST)` is
+   unreachable (dropped). Each refusal copy is first accepted, then refused.
+   The local preparation stays in `.tmp/artifacts` (now `kind: "local"`) rather
+   than moving to `.tmp/framework-local`. Three items move to step 4, where the
+   launch harness exists: the fixture overlay, restoring Node fixtures with
+   `npm ci` before each launch, and the stale-lock launch test. The
+   `release-static` CI job moves to step 5, because the audit must fail until the
+   step-7 README.
 4. Implement installed UI driving, refusal contexts, trace classification,
    stress and crash harnesses. First prove their failure branches with synthetic
    evidence, then run real products/environments.

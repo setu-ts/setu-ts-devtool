@@ -307,7 +307,8 @@ function checkText(name, text, options, failures) {
 function checkNotices(text, provenance, failures) {
   if (/^Setu-TS \([0-9a-f]{40}\)$/m.test(text))
     failures.push("notices name a source checkout commit");
-  for (const { name, version } of provenance?.packages ?? [])
+  // The packages the build bundles, not the whole release set.
+  for (const { name, version } of provenance?.bundled ?? [])
     if (!text.includes(`${name}@${version}`))
       failures.push(`notices do not name ${name}@${version}`);
 }

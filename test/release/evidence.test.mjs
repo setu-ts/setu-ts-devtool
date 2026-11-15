@@ -85,3 +85,22 @@ test("time order and a passing exit status are enforced", () => {
     [],
   );
 });
+
+test("only a refusal record may precede the candidate, and detail is an object", () => {
+  assert.deepEqual(
+    validateEvidence({
+      ...record,
+      candidateSha256: null,
+      context: "refusal",
+      detail: { stage: "discovery" },
+    }),
+    [],
+  );
+  assert.deepEqual(validateEvidence({ ...record, candidateSha256: null }), [
+    "only a refusal record may precede the candidate",
+  ]);
+  for (const detail of [null, [], "x"])
+    assert.deepEqual(validateEvidence({ ...record, detail }), [
+      "detail is invalid",
+    ]);
+});
