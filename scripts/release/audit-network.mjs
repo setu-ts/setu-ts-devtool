@@ -1,0 +1,165 @@
+// Egress trace classification (plans/d04-release.md, "Egress, stress, crash,
+// and cleanup exercises"). Parses `strace -f -yy -e trace=connect,sendto,
+// sendmsg` output and classifies each socket address by the process role it
+// came from. For the target extension host the only permitted INET
+// destination is 127.0.0.1:<diagnostics port>; DNS (including the local
+// resolver socket), proxy, IPv6 and any other address fail. Canary ports fail
+// for every process. Output keeps numeric addresses and paths only.
+
+const CALL = /^(\d+) +(connect|sendto|sendmsg)\((.*)$/;
+const INET =
+  /sa_family=AF_INET, sin_port=htons\((\d+)\), sin_addr=inet_addr\("([0-9.]+)"\)/;
+const INET6 =
+  /sa_family=AF_INET6, sin6_port=htons\((\d+)\),.*?inet_pton\(AF_INET6, "([0-9a-fA-F:.]+)"/;
+const UNIX = /sa_family=AF_UNIX, sun_path=(@?)"((?:[^"\\]|\\.)*)"/;
+const OTHER = /sa_family=(AF_[A-Z0-9]+)/;
+/** Local name-resolution endpoints: using one is a DNS attempt. */
+const RESOLVER = /^\/(?:run|var\/run)\/(?:systemd\/resolve\/|nscd\/)/;
+
+/** One socket event per traced call that names a destination. */
+export function parseTrace(text) {
+  const events = [];
+  for (const line of text.split("\n")) {
+    const match = CALL.exec(line);
+    if (!match) continue;
+    const [, tid, call, rest] = match;
+    let event;
+    let found;
+    if ((found = INET.exec(rest)))
+      event = { family: "inet", address: found[2], port: Number(found[1]) };
+    else if ((found = INET6.exec(rest)))
+      event = { family: "inet6", address: found[2], port: Number(found[1]) };
+    else if ((found = UNIX.exec(rest)))
+      event = { family: "unix", path: (found[1] ? "@" : "") + found[2] };
+    else if ((found = OTHER.exec(rest)))
+      event = { family: found[1].toLowerCase() };
+    else continue;
+    events.push({ tid: Number(tid), call, ...event });
+  }
+  return events;
+}
+
+/** Identical events: same role, reason and destination. */
+const key = (event) =>
+  [
+    event.role ?? "",
+    event.reason ?? "",
+    event.family,
+    event.path ?? "",
+    event.address ?? "",
+    event.port ?? "",
+  ].join("|");
+
+/** Counts identical destinations, keeping first-seen order. */
+function tally(events) {
+  const counts = new Map();
+  for (const event of events) {
+    const k = key(event);
+    const entry = counts.get(k) ?? { ...event, count: 0 };
+    delete entry.tid;
+    entry.count++;
+    counts.set(k, entry);
+  }
+  return [...counts.values()];
+}
+
+/**
+ * Classifies events. `roles` maps a thread id to a role ("extension-host",
+ * "application", or anything else); `canaries` are loopback ports nothing may
+ * reach; `productCanaries` (the proxy) may not be reached by the extension
+ * host or the application. Returns the tallies and the violations.
+ */
+export function classify(
+  events,
+  { roles, diagnosticsPort, canaries = [], productCanaries = [] },
+) {
+  const host = [];
+  const unix = [];
+  const others = [];
+  const platform = [];
+  const violations = [];
+  for (const event of events) {
+    const role = roles.get(event.tid) ?? "editor";
+    const loopback = event.family === "inet" && event.address === "127.0.0.1";
+    if (loopback && canaries.includes(event.port)) {
+      violations.push({ role, reason: "canary", ...event });
+      continue;
+    }
+    // A product canary (the proxy) fails only for the product's processes;
+    // the editor platform's own use is recorded, attributed by the trace.
+    if (loopback && productCanaries.includes(event.port)) {
+      if (role === "extension-host" || role === "application")
+        violations.push({ role, reason: "proxy", ...event });
+      else platform.push({ role, ...event });
+      continue;
+    }
+    if (role === "extension-host") {
+      if (event.family === "unix") {
+        if (RESOLVER.test(event.path))
+          violations.push({ role, reason: "dns", ...event });
+        else unix.push(event);
+      } else if (loopback && event.port === diagnosticsPort) host.push(event);
+      else if (event.family === "inet" || event.family === "inet6")
+        violations.push({
+          role,
+          reason:
+            event.family === "inet6"
+              ? "ipv6"
+              : loopback
+                ? "loopback-port"
+                : "remote",
+          ...event,
+        });
+      else others.push({ role, ...event });
+    } else if (event.family === "unix") unix.push(event);
+    else others.push({ role, ...event });
+  }
+  return {
+    extensionHost: tally(host),
+    unix: tally(unix),
+    others: tally(others).map(({ role, ...rest }) => ({ role, ...rest })),
+    platformProxy: tally(platform),
+    violations: tally(violations),
+  };
+}
+
+/**
+ * Thread roles from /proc snapshots: the extension host is the parent of the
+ * supervisor process (its command names dist/supervisor.mjs); the
+ * application is every descendant of the supervisor. `snapshot` lists
+ * { pid, ppid, cmdline, tids } for the editor's process tree.
+ */
+export function rolesFrom(snapshot) {
+  const roles = new Map();
+  const supervisors = snapshot.filter((p) =>
+    /\/dist\/supervisor\.mjs(?:\s|\0|$)/.test(p.cmdline),
+  );
+  const hosts = new Set(supervisors.map((p) => p.ppid));
+  const application = new Set(supervisors.map((p) => p.pid));
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const p of snapshot)
+      if (application.has(p.ppid) && !application.has(p.pid)) {
+        application.add(p.pid);
+        grew = true;
+      }
+  }
+  for (const p of snapshot) {
+    const role = hosts.has(p.pid)
+      ? "extension-host"
+      : application.has(p.pid)
+        ? "application"
+        : null;
+    if (role) for (const tid of [p.pid, ...p.tids]) roles.set(tid, role);
+  }
+  return { roles, extensionHosts: [...hosts], application: [...application] };
+}
+
+/** Merges role maps from several snapshots (threads come and go). */
+export function mergeRoles(maps) {
+  const merged = new Map();
+  for (const map of maps)
+    for (const [tid, role] of map) if (!merged.has(tid)) merged.set(tid, role);
+  return merged;
+}

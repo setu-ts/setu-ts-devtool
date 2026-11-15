@@ -446,6 +446,39 @@ export async function collectGenerated(fixtures, templates) {
   return { generated: { deno, node }, sources };
 }
 
+/** Where the overlay lands: each fixture's instrumented project. */
+export const OVERLAY_TARGETS = [
+  "d04-deno",
+  "d04-node",
+  "d04-deno-ws/apps/api",
+  "d04-node-ws/apps/api",
+];
+
+/**
+ * Copies the fixed overlay over the CLI-owned controllers seam only; the
+ * entry, tasks, scripts and runner stay CLI output. Returns what it wrote.
+ */
+export async function applyOverlay(root, fixtures) {
+  const sources = [
+    ["test/fixtures/release/app-overlay.ts", "src/controllers/index.ts"],
+    [
+      "test/fixtures/release/hostile-labels.json",
+      "src/controllers/hostile-labels.json",
+    ],
+  ];
+  const written = [];
+  for (const target of OVERLAY_TARGETS)
+    for (const [from, to] of sources) {
+      const path = join(fixtures, target, to);
+      if (to.endsWith("index.ts") && !(await exists(path)))
+        throw new Error(`${target} has no controllers seam to overlay`);
+      const data = await readFile(join(root, from));
+      await writeFile(path, data);
+      written.push({ path: relative(fixtures, path), sha256: sha256(data) });
+    }
+  return written;
+}
+
 /** The source-pin preparation's Deno variants: raw and `deno fmt` output. */
 export function denoVariants(run = exec) {
   return (rendering) => [
@@ -709,6 +742,27 @@ export function refusalRecord(name, refusal, context) {
   return record;
 }
 
+/** The launch's fixed npm settings, read from the product source. */
+export async function npmEnvironment(root) {
+  const result = await build({
+    stdin: {
+      contents:
+        'export { NPM_ENVIRONMENT } from "./src/launch/credentials.ts";',
+      resolveDir: root,
+      loader: "ts",
+    },
+    bundle: true,
+    write: false,
+    platform: "node",
+    format: "esm",
+    logLevel: "silent",
+  });
+  const module = await import(
+    "data:text/javascript," + encodeURIComponent(result.outputFiles[0].text)
+  );
+  return { ...module.NPM_ENVIRONMENT };
+}
+
 /* c8 ignore start -- sequences the tested steps against the network and disk */
 export async function main(root = process.cwd()) {
   const startedAt = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -725,24 +779,7 @@ export async function main(root = process.cwd()) {
     },
     release,
   );
-  const { NPM_ENVIRONMENT } = await build({
-    stdin: {
-      contents:
-        'export { NPM_ENVIRONMENT } from "./src/launch/credentials.ts";',
-      resolveDir: root,
-      loader: "ts",
-    },
-    bundle: true,
-    write: false,
-    platform: "node",
-    format: "esm",
-    logLevel: "silent",
-  }).then(
-    (result) =>
-      import(
-        "data:text/javascript," + encodeURIComponent(result.outputFiles[0].text)
-      ),
-  );
+  const NPM_ENVIRONMENT = await npmEnvironment(root);
   const env = preparationEnvironment(NPM_ENVIRONMENT);
   await rm(join(root, OUT), { recursive: true, force: true });
   await mkdir(join(root, OUT), { recursive: true });
@@ -776,6 +813,7 @@ export async function main(root = process.cwd()) {
       path: relative(fixtures, path),
       sha256: sha256(await readFile(path)),
     });
+  const overlay = await applyOverlay(root, fixtures);
   const frozen = [];
   for (const name of FIXTURE_NAMES) {
     const dir = join(fixtures, name);
@@ -792,7 +830,7 @@ export async function main(root = process.cwd()) {
     });
   }
   const proof = await proveLaunches(fixtures, await launchChecker(root));
-  const fixtureSha256 = sha256(JSON.stringify(frozen));
+  const fixtureSha256 = sha256(JSON.stringify({ overlay, frozen }));
   const releaseSha256 = releaseDigest(release);
   const endedAt = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
   await mkdir(join(root, EVIDENCE, "refusal"), { recursive: true });
@@ -825,6 +863,7 @@ export async function main(root = process.cwd()) {
     licensesSha256: sha256(await readFile(join(root, OUT, "licenses.json"))),
     generated: generatedFiles,
     refusedTemplates,
+    overlay,
     fixtures: frozen,
     fixtureSha256,
     accepted: proof.accepted,

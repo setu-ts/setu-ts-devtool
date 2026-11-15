@@ -1,0 +1,478 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  REFUSAL_COMMANDS,
+  TITLES,
+  answerDialog,
+  answerInput,
+  attach,
+  checkScope,
+  closeActiveEditor,
+  closeWindow,
+  driveRefusal,
+  hostileWebview,
+  inspectWorkflow,
+  launchScope,
+  launchSelected,
+  openDocumentation,
+  paletteRows,
+  panelState,
+  pick,
+  restartWorkflow,
+  runCommand,
+  selectProject,
+  statusText,
+  timeouts,
+  until,
+} from "../../scripts/release/drive-editor.mjs";
+
+// The real editor's waits, shrunk: the fake answers at once.
+Object.assign(timeouts, {
+  workbench: 200,
+  widget: 200,
+  dialog: 200,
+  live: 300,
+  ready: 300,
+  capture: 600,
+  link: 200,
+  ui: 600,
+  palette: 1,
+  refusal: 1,
+  decline: 1,
+  refresh: 1,
+  restart: 1,
+  poll: 5,
+});
+import { FakePanel, FakeWorkbench, fakeChromium } from "./fake-workbench.mjs";
+
+const DIR = "/fixtures/d04-deno";
+const DIALOG = (runtime = "Deno: /usr/bin/deno") =>
+  `Launch d04-deno?\nDirectory: ${DIR}\nStarts: d04-deno\nInstrumented: d04-deno\n${runtime}\nDiagnostics port: 49191\nThe session renews automatically.`;
+const fixture = {
+  label: "d04-deno",
+  member: null,
+  diagnosticsPort: 49191,
+  expected: {
+    directory: DIR,
+    starts: "d04-deno",
+    instrumented: "d04-deno",
+    runtime: "deno",
+    port: 49191,
+  },
+};
+
+/**
+ * The product, scripted: Select picks, Launch asks for the port and confirms,
+ * Open Inspection shows the capture, Clear and Stop act on it. `http` adds a
+ * request to the capture while Live.
+ */
+function product(options = {}) {
+  const capture = new FakePanel({
+    onButton: {
+      "Clear capture": () => (capture.rows = []),
+      "Stop application": () => (ui.status = "Setu: Idle"),
+      Security: () =>
+        ui.showDialog(
+          "Do you want Code - OSS to open the external website?",
+          ["Open", "Copy", "Cancel"],
+          () => (ui.opened = true),
+        ),
+    },
+    ...options.panel,
+  });
+  const ui = new FakeWorkbench({
+    commands: {
+      [TITLES.refresh]: () => {},
+      [TITLES.select]: () =>
+        ui.showQuickPick(
+          options.projects ?? ["d04-deno", "other"],
+          (label) => (ui.selected = label),
+        ),
+      [TITLES.launch]: () => {
+        const confirm = () =>
+          ui.showDialog(
+            options.dialog ?? DIALOG(),
+            ["Launch", "Cancel"],
+            (button) => {
+              if (button === "Launch")
+                ui.status = options.launchedStatus ?? "Setu: Live";
+            },
+          );
+        if (ui.selected === "api") confirm();
+        else
+          ui.showInput("Diagnostics port", "4919", (value) => {
+            ui.port = value;
+            confirm();
+          });
+      },
+      [TITLES.inspect]: () => (ui.panel = capture),
+      ...options.commands,
+    },
+    status: options.status ?? "Setu: Idle",
+  });
+  let operation = 0;
+  const http = async (path) => {
+    if (ui.status !== "Setu: Live") return 0;
+    if (path !== "/ready" || options.captureReady)
+      capture.request(`op${++operation}`);
+    return options.httpStatus ?? 200;
+  };
+  return { ui, capture, http };
+}
+
+test("until retries, returns the first truthy value and reports the last error", async () => {
+  let n = 0;
+  assert.equal(
+    await until(
+      async () => (++n === 3 ? "done" : n === 1 ? undefined : false),
+      { poll: 1 },
+    ),
+    "done",
+  );
+  await assert.rejects(
+    until(
+      async () => {
+        throw new Error("boom");
+      },
+      { timeoutMs: 20, poll: 5, what: "x" },
+    ),
+    /Timed out waiting for x: boom/,
+  );
+  await assert.rejects(
+    until(async () => undefined, { timeoutMs: 10, poll: 5 }),
+    /condition$/,
+  );
+});
+
+test("attaching retries the debugging endpoint and finds the workbench page", async () => {
+  const { ui } = product();
+  const chromium = fakeChromium(ui, { failures: 2 });
+  const { page } = await attach(9400, chromium);
+  assert.equal(page, ui);
+  assert.equal(chromium.attempts(), 3);
+});
+
+test("palette rows, running commands, picks, input and dialogs", async () => {
+  const { ui } = product();
+  assert.deepEqual(await paletteRows(ui, "Setu-TS: Select"), [TITLES.select]);
+  assert.equal(await runCommand(ui, "select"), true);
+  await pick(ui, "d04-deno");
+  assert.equal(ui.selected, "d04-deno");
+  assert.equal(
+    await runCommand(ui, "stop"),
+    false,
+    "a command the palette lacks",
+  );
+  assert.equal(ui.palette, null);
+  await runCommand(ui, "launch");
+  await answerInput(ui, "49191");
+  assert.equal(ui.port, "49191");
+  assert.equal(await answerDialog(ui, "Cancel"), DIALOG());
+  assert.equal(ui.status, "Setu: Idle");
+  // A box that does not take the typed value is refused.
+  ui.showInput("Port", "", () => {});
+  ui.keyboard.type = async () => {};
+  await assert.rejects(answerInput(ui, "49191"), /holds "", not "49191"/);
+});
+
+test("the launch dialog's scope is parsed and checked", () => {
+  const scope = launchScope(DIALOG());
+  assert.deepEqual(scope, {
+    title: "d04-deno",
+    directory: DIR,
+    starts: "d04-deno",
+    instrumented: "d04-deno",
+    runtime: { kind: "deno", path: "/usr/bin/deno" },
+    port: 49191,
+  });
+  checkScope(scope, fixture.expected);
+  const node = launchScope(DIALOG("Node: /usr/bin/node (npm 11.19.1)"));
+  checkScope(node, { ...fixture.expected, runtime: "node" });
+  assert.throws(
+    () =>
+      checkScope(launchScope(DIALOG("Node: /usr/bin/node")), {
+        ...fixture.expected,
+        runtime: "node",
+      }),
+    /no npm version/,
+  );
+  assert.deepEqual(launchScope("nothing"), {
+    title: null,
+    directory: null,
+    starts: null,
+    instrumented: null,
+    runtime: null,
+    port: null,
+  });
+  assert.throws(
+    () => checkScope(launchScope("nothing"), fixture.expected),
+    /directory null, starts null, instrumented null, runtime undefined, port null/,
+  );
+});
+
+test("a refusal context records what each command offered and declines dialogs", async () => {
+  const { ui } = product();
+  ui.restricted = true;
+  ui.commands[TITLES.refresh] = () =>
+    ui.showDialog("Trust this folder?", ["Trust", "Don't Trust"], () => {});
+  ui.commands[TITLES.select] = () => ui.showQuickPick(["d04-deno"], () => {});
+  ui.commands[TITLES.launch] = () =>
+    ui.notifications.push("Setu-TS could not prepare");
+  delete ui.commands[TITLES.inspect];
+  const result = await driveRefusal(ui);
+  assert.equal(result.restrictedBadge, true);
+  assert.deepEqual(Object.keys(result.commands), REFUSAL_COMMANDS);
+  assert.deepEqual(result.commands.refresh.dialogs, [
+    {
+      text: "Trust this folder?",
+      buttons: ["Trust", "Don't Trust"],
+      chose: "Don't Trust",
+    },
+  ]);
+  assert.equal(result.commands.select.quickInput, "quick input");
+  assert.deepEqual(result.commands.launch.notifications, [
+    "Setu-TS could not prepare",
+  ]);
+  assert.deepEqual(result.commands.inspect, {
+    offered: false,
+    dialogs: [],
+    notifications: [],
+  });
+  // A dialog with only a granting button stops the run.
+  ui.commands[TITLES.refresh] = () =>
+    ui.showDialog("Trust?", ["Trust"], () => {});
+  await assert.rejects(
+    driveRefusal(ui),
+    /No declining button in a dialog offering Trust/,
+  );
+});
+
+test("closing the window and the active editor go through the palette", async () => {
+  const { ui } = product();
+  let closed = false;
+  await closeWindow(ui, { close: async () => (closed = true) });
+  assert.equal(ui.closed, true);
+  assert.equal(closed, true);
+  ui.panel = new FakePanel();
+  await closeActiveEditor(ui);
+  assert.equal(ui.panel, null);
+  delete ui.commands["Close Window"];
+  delete ui.commands["View: Close Editor"];
+  await assert.rejects(
+    closeWindow(ui, { close: async () => {} }),
+    /no Close Window/,
+  );
+  await assert.rejects(closeActiveEditor(ui), /no Close Editor/);
+});
+
+test("status, selection and launch through the real commands", async () => {
+  const { ui } = product();
+  assert.equal(await statusText(ui), "Setu: Idle");
+  await selectProject(ui, "d04-deno");
+  const scope = await launchSelected(ui, fixture);
+  assert.equal(scope.port, 49191);
+  assert.equal(ui.port, "49191");
+  assert.equal(await statusText(ui), "Setu: Live");
+  ui.status = null;
+  assert.equal(await statusText(ui), null);
+  // A workspace member takes its port from the manifest: no prompt.
+  const member = product({
+    projects: ["api"],
+    dialog: DIALOG().replace("Starts: d04-deno", "Starts: api, worker"),
+  });
+  await selectProject(member.ui, "api");
+  await launchSelected(member.ui, {
+    ...fixture,
+    label: "api",
+    member: "api",
+    expected: { ...fixture.expected, starts: "api, worker" },
+  });
+  assert.equal(member.ui.port, undefined);
+  for (const key of ["refresh", "select", "launch"]) {
+    const { ui: missing } = product();
+    delete missing.commands[TITLES[key]];
+    const run =
+      key === "launch"
+        ? launchSelected(missing, fixture)
+        : selectProject(missing, "d04-deno");
+    await assert.rejects(
+      run,
+      new RegExp(
+        `no ${key === "refresh" ? "Refresh" : key === "select" ? "Select" : "Launch"} command`,
+      ),
+    );
+  }
+});
+
+test("the first-session workflow: capture, filter, select, Clear, reopen", async () => {
+  const { ui, http } = product();
+  await selectProject(ui, "d04-deno");
+  await launchSelected(ui, fixture);
+  const evidence = await inspectWorkflow(ui, http);
+  assert.deepEqual(evidence.captured.nodes, 1);
+  assert.deepEqual(evidence.filtered, { term: "op1", rows: 2 });
+  assert.equal(evidence.selected, true);
+  assert.equal(evidence.afterClear, 2);
+  assert.equal(evidence.reopened, 2);
+  const state = await panelState(ui.panel);
+  assert.equal(state.state, "running");
+});
+
+test("the workflow fails on a missing capture, empty graph or restored records", async () => {
+  const silent = product({ panel: { nodes: ["n"] } });
+  silent.ui.status = "Setu: Live";
+  const noCapture = async (path) =>
+    path === "/ready" || path === "/items" ? 200 : 0;
+  await assert.rejects(
+    inspectWorkflow(silent.ui, noCapture),
+    /the \/items record in the timeline.*panel showed/,
+  );
+  const empty = product({ panel: { nodes: [] } });
+  empty.ui.status = "Setu: Live";
+  await assert.rejects(inspectWorkflow(empty.ui, empty.http), /graph is empty/);
+  const failing = product();
+  failing.ui.status = "Setu: Live";
+  await assert.rejects(
+    inspectWorkflow(failing.ui, async (path) =>
+      path === "/ready" ? 200 : 500,
+    ),
+    /\/items did not answer 200$/,
+  );
+  // A Clear after which /items fails, too.
+  const after = product();
+  after.ui.status = "Setu: Live";
+  let items = 0;
+  await assert.rejects(
+    inspectWorkflow(after.ui, async (path) => {
+      if (path === "/ready") return 200;
+      if (++items === 1) return after.http(path);
+      return 500;
+    }),
+    /after Clear/,
+  );
+  const neverReady = product();
+  neverReady.ui.status = "Setu: Live";
+  await assert.rejects(
+    inspectWorkflow(neverReady.ui, async () => 0),
+    /the application's \/ready/,
+  );
+  // A Clear that leaves old records behind is caught as a rewound cursor.
+  const rewinding = product();
+  rewinding.ui.status = "Setu: Live";
+  rewinding.capture.onButton["Clear capture"] = () => {
+    const kept = rewinding.capture.rows.slice(0, 2);
+    rewinding.capture.rows = [];
+    // A rewound cursor re-delivers the cleared records with the next batch.
+    const request = rewinding.capture.request.bind(rewinding.capture);
+    rewinding.capture.request = (operation) => {
+      rewinding.capture.rows.push(...kept);
+      request(operation);
+    };
+  };
+  await assert.rejects(
+    inspectWorkflow(rewinding.ui, rewinding.http),
+    /Clear restored 2 \/items records/,
+  );
+});
+
+test("the restart workflow: nothing restored, explicit relaunch, Stop from the panel", async () => {
+  const { ui, http } = product({ captureReady: true });
+  const evidence = await restartWorkflow(ui, fixture, http);
+  assert.equal(evidence.statusAtStart, "Setu: Idle");
+  assert.ok(evidence.relaunched >= 2);
+  assert.equal(evidence.statusAfterStop, "Setu: Idle");
+  const live = product({ status: "Setu: Live" });
+  await assert.rejects(
+    restartWorkflow(live.ui, fixture, live.http),
+    /session was restored/,
+  );
+  const restored = product();
+  restored.ui.panel = new FakePanel();
+  await assert.rejects(
+    restartWorkflow(restored.ui, fixture, restored.http),
+    /panel was restored/,
+  );
+});
+
+test("hostile webview requests are evaluated inside the panel frame", async () => {
+  const panel = new FakePanel({
+    evaluate: (url) => ({
+      fetch: `blocked: ${url}`,
+      image: "blocked",
+      socket: "blocked",
+    }),
+  });
+  assert.deepEqual(await hostileWebview(panel, "http://127.0.0.1:1"), {
+    fetch: "blocked: http://127.0.0.1:1",
+    image: "blocked",
+    socket: "blocked",
+  });
+});
+
+test("the in-page hostile probe reports blocked and completed attempts", async () => {
+  const realFetch = globalThis.fetch;
+  const realImage = globalThis.Image;
+  const realSocket = globalThis.WebSocket;
+  try {
+    globalThis.fetch = async () => {
+      throw new TypeError("CSP");
+    };
+    globalThis.Image = class {
+      set src(value) {
+        setTimeout(() => this.onerror(), 1);
+      }
+    };
+    globalThis.WebSocket = class {
+      constructor() {
+        setTimeout(() => this.onerror(), 1);
+      }
+    };
+    assert.deepEqual(
+      await hostileWebview(new FakePanel(), "http://127.0.0.1:1"),
+      {
+        fetch: "blocked: TypeError",
+        image: "blocked",
+        socket: "blocked",
+      },
+    );
+    globalThis.fetch = async () => ({});
+    globalThis.Image = class {
+      set src(value) {
+        setTimeout(() => this.onload(), 1);
+      }
+    };
+    globalThis.WebSocket = class {
+      constructor() {
+        setTimeout(() => this.onopen(), 1);
+      }
+    };
+    assert.deepEqual(
+      await hostileWebview(new FakePanel(), "http://127.0.0.1:1"),
+      {
+        fetch: "completed",
+        image: "loaded",
+        socket: "opened",
+      },
+    );
+    globalThis.WebSocket = class {
+      constructor() {
+        throw new SyntaxError("bad url");
+      }
+    };
+    assert.equal(
+      (await hostileWebview(new FakePanel(), "http://127.0.0.1:1")).socket,
+      "blocked: SyntaxError",
+    );
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.Image = realImage;
+    globalThis.WebSocket = realSocket;
+  }
+});
+
+test("the documentation link is confirmed through the editor's own dialog", async () => {
+  const { ui, capture } = product();
+  const text = await openDocumentation(ui, capture);
+  assert.match(text, /open the external website/);
+  assert.equal(ui.opened, true);
+});

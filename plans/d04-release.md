@@ -617,7 +617,38 @@ a separate, explicitly authorized action.
    step-7 README.
 4. Implement installed UI driving, refusal contexts, trace classification,
    stress and crash harnesses. First prove their failure branches with synthetic
-   evidence, then run real products/environments.
+   evidence, then run real products/environments. In progress 2026-11-16:
+   `host-vsix.mjs`, `drive-editor.mjs`, `host-lanes.mjs` and `audit-network.mjs`
+   with unit tests; on Code OSS 1.138.0 the trusted lane (all four fixtures),
+   the restricted and virtual lanes and the egress lane (both standalone
+   fixtures) pass. Stress, crash and web remain. Measured deviations:
+   - VS Code refuses modal dialogs in a window that runs extension tests, so no
+     test runner is loaded at all: the editor gets neither
+     `--extensionDevelopmentPath` nor `--extensionTestsPath`, and the runner's
+     observations (identity, state) come from outside, through the UI,
+     `product.json`, `/proc` and the editor's own binaries. Only the virtual
+     lane loads a development extension: a read-only in-memory filesystem
+     provider, because a virtual workspace needs one.
+   - A reloaded test-free window keeps nothing the harness can observe from
+     inside, so the reload step is a window close (deactivation) followed by a
+     second editor session on the same profile and extensions directory.
+     That session must restore no session, capture or panel, then relaunches
+     explicitly and stops from the panel.
+   - The editor applies the machine's trusted-folder list even to a fresh
+     profile (this machine trusts `~/Projects/`), so the restricted lane opens
+     a temporary copy outside it, and passes only when Restricted Mode is shown.
+   - VS Code's CLI starts Electron in a new session with a filtered environment
+     and Chromium rewrites process titles, so editor processes are owned by
+     their profile path, and the Electron main by being the parent of one.
+   - Egress: the proxy canary fails a run only for a connection the trace
+     attributes to the extension host or the application. The editor
+     platform's own proxy use (Electron fetching a spell-check dictionary from
+     `redirector.gvt1.com`) is recorded, not failed. The webview canary fails
+     for any process. Name resolution here goes through the local
+     systemd-resolved socket, which counts as DNS for the extension host.
+   - Labels are not approved by the generated entry, so the panel shows ids,
+     not route paths: the hostile paths never reach it, which is the inert
+     outcome S12 requires.
 5. Run normal and release coverage/build/audit/reproducibility jobs. Inspect the
    per-file tables, package entries, locks, hashes and forbidden-content scan.
 6. Run every required editor/context row, write `docs/d04-validation.md`, and

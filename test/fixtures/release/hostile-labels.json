@@ -1,0 +1,8 @@
+[
+  "<img src=x onerror=\"globalThis.__setuHostile=1\">",
+  "</script><script>globalThis.__setuHostile=2</script>",
+  "javascript:globalThis.__setuHostile=3",
+  "{{constructor.constructor('return 4')()}}",
+  "‮evil‬ label",
+  "${globalThis.__setuHostile}"
+]

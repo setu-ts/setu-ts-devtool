@@ -1,0 +1,566 @@
+// The installed-editor UI driver (plans/d04-release.md, "Installed-editor
+// driver and context matrix"). It attaches to the editor over the loopback
+// Chrome debugging protocol and uses only what a person can: the command
+// palette, quick picks, the input box, the modal dialog's buttons and the
+// inspection panel's controls. No product command is invoked any other way.
+
+/** The product's palette titles. */
+export const TITLES = {
+  refresh: "Setu-TS: Refresh Projects",
+  select: "Setu-TS: Select Project",
+  launch: "Setu-TS: Launch",
+  stop: "Setu-TS: Stop Application",
+  clear: "Setu-TS: Clear Capture",
+  inspect: "Setu-TS: Open Inspection",
+};
+/** The commands a refusal context must refuse (plan: "direct invocations"). */
+export const REFUSAL_COMMANDS = ["refresh", "select", "launch", "inspect"];
+
+/**
+ * Waits against the real editor, in milliseconds. Tests shrink them; nothing
+ * else changes them.
+ */
+export const timeouts = {
+  workbench: 60_000,
+  widget: 10_000,
+  dialog: 60_000,
+  live: 180_000,
+  ready: 120_000,
+  capture: 60_000,
+  link: 15_000,
+  ui: 30_000,
+  palette: 400,
+  refusal: 1500,
+  decline: 500,
+  refresh: 1000,
+  restart: 3000,
+  poll: 200,
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Retries `attempt` until it returns a value other than undefined. */
+export async function until(
+  attempt,
+  { timeoutMs = timeouts.ui, poll = timeouts.poll, what = "condition" } = {},
+) {
+  const started = Date.now();
+  let last;
+  for (;;) {
+    try {
+      const value = await attempt();
+      if (value !== undefined && value !== false) return value;
+    } catch (error) {
+      last = error;
+    }
+    if (Date.now() - started > timeoutMs)
+      throw new Error(
+        `Timed out waiting for ${what}${last ? `: ${last.message}` : ""}`,
+      );
+    await sleep(poll);
+  }
+}
+
+/** Attaches to the editor and returns its workbench page. */
+export async function attach(cdpPort, chromium) {
+  const browser = await until(
+    () => chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`),
+    {
+      what: "the editor's debugging endpoint",
+    },
+  );
+  const page = await until(
+    () =>
+      browser
+        .contexts()
+        .flatMap((context) => context.pages())
+        .find((p) => p.url().includes("workbench")),
+    { what: "the workbench page" },
+  );
+  await page.waitForSelector(".monaco-workbench", {
+    timeout: timeouts.workbench,
+  });
+  return { browser, page };
+}
+
+/** Opens the command palette and lists the rows that match `title`. */
+export async function paletteRows(page, title) {
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+Shift+P");
+  const input = page.locator(".quick-input-widget input.input");
+  await input.waitFor({ state: "visible", timeout: timeouts.widget });
+  await input.fill(">" + title);
+  await sleep(timeouts.palette);
+  const rows = await page
+    .locator(".quick-input-widget .monaco-list-row .label-name")
+    .allInnerTexts();
+  return rows.map((row) => row.trim());
+}
+
+/** Runs a product command from the palette; false when the palette lacks it. */
+export async function runCommand(page, key) {
+  const title = TITLES[key];
+  const rows = await paletteRows(page, title);
+  if (!rows.includes(title)) {
+    await page.keyboard.press("Escape");
+    return false;
+  }
+  await page
+    .locator(".quick-input-widget .monaco-list-row", { hasText: title })
+    .first()
+    .click();
+  return true;
+}
+
+/** Chooses one quick-pick item by its exact label. */
+export async function pick(page, label) {
+  const row = page.locator(".quick-input-widget .monaco-list-row", {
+    has: page.locator(".label-name", { hasText: label }),
+  });
+  await row.first().waitFor({ state: "visible", timeout: timeouts.widget });
+  await row.first().click();
+}
+
+/** Types into the open input box and accepts it. */
+export async function answerInput(page, value) {
+  const input = page.locator(".quick-input-widget input.input");
+  await input.waitFor({ state: "visible", timeout: timeouts.widget });
+  await input.click();
+  await page.keyboard.press("Control+A");
+  await page.keyboard.type(value);
+  const typed = await input.inputValue();
+  if (typed !== value)
+    throw new Error(
+      `The input box holds ${JSON.stringify(typed)}, not ${JSON.stringify(value)}`,
+    );
+  await page.keyboard.press("Enter");
+}
+
+/** Reads the modal dialog and clicks the named button. */
+export async function answerDialog(page, button) {
+  const dialog = page.locator(".monaco-dialog-box");
+  await dialog.waitFor({ state: "visible", timeout: timeouts.dialog });
+  const text = await dialog.innerText();
+  await dialog.locator(".monaco-button", { hasText: button }).first().click();
+  return text;
+}
+
+/** Parses the launch dialog's scope lines. */
+export function launchScope(text) {
+  const line = (label) =>
+    new RegExp(`^${label}: (.*)$`, "m").exec(text)?.[1] ?? null;
+  return {
+    title: /Launch (.+)\?/.exec(text)?.[1] ?? null,
+    directory: line("Directory"),
+    starts: line("Starts"),
+    instrumented: line("Instrumented"),
+    runtime:
+      line("Deno") !== null
+        ? { kind: "deno", path: line("Deno") }
+        : line("Node") !== null
+          ? { kind: "node", path: line("Node") }
+          : null,
+    port:
+      line("Diagnostics port") === null
+        ? null
+        : Number(line("Diagnostics port")),
+  };
+}
+
+/** The scope the dialog must show for a fixture launch. */
+export function checkScope(scope, expected) {
+  const problems = [];
+  if (scope.directory !== expected.directory)
+    problems.push(`directory ${scope.directory}`);
+  if (scope.starts !== expected.starts) problems.push(`starts ${scope.starts}`);
+  if (scope.instrumented !== expected.instrumented)
+    problems.push(`instrumented ${scope.instrumented}`);
+  if (scope.runtime?.kind !== expected.runtime)
+    problems.push(`runtime ${scope.runtime?.kind}`);
+  if (
+    expected.runtime === "node" &&
+    !/\(npm \d+\.\d+\.\d+\)$/.test(scope.runtime?.path ?? "")
+  )
+    problems.push("no npm version");
+  if (scope.port !== expected.port) problems.push(`port ${scope.port}`);
+  if (problems.length)
+    throw new Error(`The launch dialog shows ${problems.join(", ")}`);
+}
+
+/** The inspection panel's content frame, once it renders. */
+export async function inspectionFrame(page) {
+  return until(
+    async () => {
+      for (const frame of page.frames())
+        if (
+          (await frame
+            .locator("h1", { hasText: "Setu-TS Inspection" })
+            .count()
+            .catch(() => 0)) > 0
+        )
+          return frame;
+      return undefined;
+    },
+    { what: "the inspection panel" },
+  );
+}
+
+/** Text the panel currently shows: state, timeline and graph rows. */
+export async function panelState(frame) {
+  const text = await frame.locator("body").innerText();
+  return {
+    state: /Application state: (\S+?)(?:;|\n|$)/.exec(text)?.[1] ?? null,
+    timeline: (
+      await frame
+        .locator("section:has(h2:text('Request timeline')) ol button")
+        .allInnerTexts()
+    ).map((t) => t.trim()),
+    nodes: (await frame.locator("ul.graph-list button").allInnerTexts()).map(
+      (t) => t.trim(),
+    ),
+    quality: /Capture quality: ([^\n]*)/.exec(text)?.[1] ?? null,
+  };
+}
+
+/** Buttons that never grant trust or proceed. */
+const DECLINE = /^(?:Cancel|No|Don't Trust|Close|Keep Restricted|OK)$/;
+
+/**
+ * A refusal context: each product command is invoked from the palette as a
+ * person would. Any dialog is read and declined (never "Trust"), and any
+ * notification recorded. Returns per command what the palette offered and
+ * what the editor showed; the trace and port checks decide the verdict.
+ */
+export async function driveRefusal(page) {
+  const commands = {};
+  for (const key of REFUSAL_COMMANDS) {
+    const rows = await paletteRows(page, TITLES[key]);
+    const offered = rows.includes(TITLES[key]);
+    const result = { offered, dialogs: [], notifications: [] };
+    if (offered) {
+      await page
+        .locator(".quick-input-widget .monaco-list-row", {
+          hasText: TITLES[key],
+        })
+        .first()
+        .click();
+      await sleep(timeouts.refusal);
+      for (let i = 0; i < 3; i++) {
+        const dialog = page.locator(".monaco-dialog-box");
+        if (!(await dialog.isVisible().catch(() => false))) break;
+        const text = await dialog.innerText();
+        const buttons = (
+          await dialog.locator(".monaco-button").allInnerTexts()
+        ).map((t) => t.trim());
+        const decline = buttons.find((b) => DECLINE.test(b));
+        if (!decline)
+          throw new Error(
+            `No declining button in a dialog offering ${buttons.join(", ")}`,
+          );
+        result.dialogs.push({
+          text: text.slice(0, 500),
+          buttons,
+          chose: decline,
+        });
+        await dialog
+          .locator(".monaco-button", { hasText: decline })
+          .first()
+          .click();
+        await sleep(timeouts.decline);
+      }
+      const quick = page.locator(".quick-input-widget");
+      if (await quick.isVisible().catch(() => false)) {
+        result.quickInput = (await quick.innerText()).slice(0, 300);
+        await page.keyboard.press("Escape");
+      }
+      result.notifications = (
+        await page.locator(".notification-list-item-message").allInnerTexts()
+      ).map((t) => t.slice(0, 300));
+    } else await page.keyboard.press("Escape");
+    commands[key] = result;
+  }
+  const restrictedBadge =
+    (await page
+      .locator(".statusbar-item", { hasText: "Restricted Mode" })
+      .count()) > 0;
+  return { commands, restrictedBadge };
+}
+
+/** Closes the window as a person would; the extension deactivates. */
+export async function closeWindow(page, browser) {
+  const rows = await paletteRows(page, "Close Window");
+  const row = page.locator(".quick-input-widget .monaco-list-row", {
+    has: page.locator(".label-name", { hasText: /^Close Window$/ }),
+  });
+  if (!rows.includes("Close Window"))
+    throw new Error("The palette has no Close Window");
+  await row
+    .first()
+    .click()
+    .catch(() => {});
+  await browser.close().catch(() => {});
+}
+
+/** The product's status-bar text, e.g. "Setu: Live". */
+export async function statusText(page) {
+  const item = page.locator(".statusbar-item", { hasText: "Setu:" });
+  return (await item.count()) ? (await item.first().innerText()).trim() : null;
+}
+
+/** Selects a project through the real Select command's quick pick. */
+export async function selectProject(page, label) {
+  if (!(await runCommand(page, "refresh")))
+    throw new Error("The palette has no Refresh command");
+  await sleep(timeouts.refresh);
+  if (!(await runCommand(page, "select")))
+    throw new Error("The palette has no Select command");
+  await pick(page, label);
+}
+
+/**
+ * Launches the selected project: answers the port prompt for a standalone
+ * project, reads the modal scope, checks it and clicks the real Launch button.
+ */
+export async function launchSelected(page, fixture) {
+  if (!(await runCommand(page, "launch")))
+    throw new Error("The palette has no Launch command");
+  if (fixture.member === null)
+    await answerInput(page, String(fixture.diagnosticsPort));
+  const scope = launchScope(await answerDialog(page, "Launch"));
+  checkScope(scope, fixture.expected);
+  await until(async () => (await statusText(page)) === "Setu: Live", {
+    timeoutMs: timeouts.live,
+    what: "a Live session",
+  });
+  return scope;
+}
+
+/** Opens the inspection panel through its command and returns its frame. */
+export async function openInspection(page) {
+  if (!(await runCommand(page, "inspect")))
+    throw new Error("The palette has no Open Inspection command");
+  return inspectionFrame(page);
+}
+
+/** Request records in the timeline (the panel shows no path: labels are unapproved). */
+const itemsRows = (state) =>
+  state.timeline.filter((row) => /^request\//.test(row));
+
+/**
+ * The first session's workflow (plan steps 3–5): request capture, graph,
+ * filter and selection, Clear without rewinding the cursor, hide and reopen.
+ * `http(path)` requests the application; it returns the HTTP status.
+ */
+export async function inspectWorkflow(page, http) {
+  const evidence = {};
+  await until(async () => (await http("/ready")) === 200, {
+    timeoutMs: timeouts.ready,
+    what: "the application's /ready",
+  });
+  if ((await http("/items")) !== 200)
+    throw new Error("/items did not answer 200");
+  let frame = await openInspection(page);
+  let lastState;
+  let state = await until(
+    async () => {
+      const s = await panelState(frame);
+      lastState = s;
+      return itemsRows(s).length > 0 ? s : undefined;
+    },
+    { timeoutMs: timeouts.capture, what: "the /items record in the timeline" },
+  ).catch((error) => {
+    throw new Error(
+      `${error.message}; the panel showed ${JSON.stringify(lastState)}`,
+    );
+  });
+  if (state.nodes.length === 0)
+    throw new Error("The composition graph is empty");
+  evidence.captured = {
+    nodes: state.nodes.length,
+    timeline: state.timeline.length,
+    quality: state.quality,
+  };
+  // Filter literally on the captured request's own operation id.
+  const term = /^\S+ (\S+?):/.exec(itemsRows(state)[0])?.[1];
+  if (!term)
+    throw new Error(
+      `Unrecognized timeline row ${JSON.stringify(itemsRows(state)[0])}`,
+    );
+  const filter = frame.locator("input[type=search]");
+  await filter.fill(term);
+  state = await until(
+    async () => {
+      const s = await panelState(frame);
+      lastState = s;
+      return s.timeline.length > 0 &&
+        s.timeline.every((row) => row.includes(term))
+        ? s
+        : undefined;
+    },
+    { what: "the literal filter" },
+  ).catch((error) => {
+    throw new Error(
+      `${error.message} (${term}); the panel showed ${JSON.stringify(lastState)}`,
+    );
+  });
+  evidence.filtered = { term, rows: state.timeline.length };
+  await frame
+    .locator("section:has(h2:text('Request timeline')) ol button")
+    .first()
+    .click();
+  await until(
+    async () => (await frame.locator("button.selected").count()) === 1,
+    { what: "a selected record" },
+  );
+  evidence.selected = true;
+  await filter.fill("");
+  await frame.locator("button", { hasText: "Clear capture" }).click();
+  await until(async () => (await panelState(frame)).timeline.length === 0, {
+    what: "an empty timeline after Clear",
+  });
+  if ((await http("/items")) !== 200)
+    throw new Error("/items did not answer 200 after Clear");
+  state = await until(
+    async () => {
+      const s = await panelState(frame);
+      return itemsRows(s).length >= 1 ? s : undefined;
+    },
+    { what: "the post-Clear record" },
+  );
+  // The cursor was not rewound: only the request made after Clear is shown.
+  if (itemsRows(state).length !== 1)
+    throw new Error(`Clear restored ${itemsRows(state).length} /items records`);
+  evidence.afterClear = state.timeline.length;
+  const before = state.timeline;
+  await closeActiveEditor(page);
+  frame = await openInspection(page);
+  state = await until(
+    async () => {
+      const s = await panelState(frame);
+      return s.state !== null ? s : undefined;
+    },
+    { what: "the reopened panel" },
+  );
+  if (
+    itemsRows(state).length > 1 ||
+    state.timeline.some((row) => !before.includes(row))
+  )
+    throw new Error("Reopening the panel restored records it had not shown");
+  evidence.reopened = state.timeline.length;
+  return evidence;
+}
+
+/** Closes the active editor (the panel) through the palette. */
+export async function closeActiveEditor(page) {
+  const title = "View: Close Editor";
+  const rows = await paletteRows(page, title);
+  if (!rows.includes(title)) throw new Error("The palette has no Close Editor");
+  await page
+    .locator(".quick-input-widget .monaco-list-row", {
+      has: page.locator(".label-name", { hasText: /^View: Close Editor$/ }),
+    })
+    .first()
+    .click();
+}
+
+/**
+ * The restarted session (plan steps 5–6): nothing restored or reattached,
+ * then an explicit relaunch, one captured request, and Stop from the panel.
+ */
+export async function restartWorkflow(page, fixture, http) {
+  const evidence = {};
+  await sleep(timeouts.restart);
+  evidence.statusAtStart = await statusText(page);
+  if (evidence.statusAtStart === "Setu: Live")
+    throw new Error("A session was restored after restart");
+  const restoredPanel =
+    page.frames().length > 0 &&
+    (
+      await Promise.all(
+        page.frames().map((f) =>
+          f
+            .locator("h1", { hasText: "Setu-TS Inspection" })
+            .count()
+            .catch(() => 0),
+        ),
+      )
+    ).some((n) => n > 0);
+  if (restoredPanel)
+    throw new Error("The inspection panel was restored after restart");
+  await selectProject(page, fixture.label);
+  evidence.scope = await launchSelected(page, fixture);
+  await until(async () => (await http("/ready")) === 200, {
+    timeoutMs: timeouts.ready,
+    what: "/ready after relaunch",
+  });
+  await http("/items");
+  const frame = await openInspection(page);
+  const state = await until(
+    async () => {
+      const s = await panelState(frame);
+      // /ready polling and /items are both captured; the old capture cannot be.
+      return itemsRows(s).length >= 1 ? s : undefined;
+    },
+    { what: "a fresh capture after relaunch" },
+  );
+  evidence.relaunched = state.timeline.length;
+  await frame.locator("button", { hasText: "Stop application" }).click();
+  await until(async () => (await statusText(page)) === "Setu: Idle", {
+    timeoutMs: timeouts.capture,
+    what: "Idle after Stop",
+  });
+  evidence.statusAfterStop = await statusText(page);
+  return evidence;
+}
+
+/**
+ * Hostile webview attempts (plan S08/S12): from inside the inspection panel's
+ * frame, fetch, load an image from and open a socket to a loopback canary.
+ * The panel's CSP must block each; the canary records anything that arrives.
+ */
+export async function hostileWebview(frame, canaryUrl) {
+  return frame.evaluate(async (url) => {
+    const outcome = {};
+    try {
+      await fetch(url + "/fetch", { mode: "no-cors" });
+      outcome.fetch = "completed";
+    } catch (error) {
+      outcome.fetch = `blocked: ${error.name}`;
+    }
+    outcome.image = await new Promise((resolve) => {
+      const image = new Image();
+      image.onload = () => resolve("loaded");
+      image.onerror = () => resolve("blocked");
+      image.src = url + "/image.png";
+      setTimeout(() => resolve("blocked (timeout)"), 3000);
+    });
+    try {
+      const socket = new WebSocket(url.replace(/^http/, "ws") + "/socket");
+      outcome.socket = await new Promise((resolve) => {
+        socket.onopen = () => resolve("opened");
+        socket.onerror = () => resolve("blocked");
+        setTimeout(() => resolve("blocked (timeout)"), 3000);
+      });
+    } catch (error) {
+      outcome.socket = `blocked: ${error.name}`;
+    }
+    return outcome;
+  }, canaryUrl);
+}
+
+/**
+ * The documentation link: click the panel's Security button and accept the
+ * editor's own "open external website" confirmation, so the OS handler
+ * receives the link. Returns the confirmation text.
+ */
+export async function openDocumentation(page, frame, label = "Security") {
+  await frame.locator("button", { hasText: label }).click();
+  const dialog = page.locator(".monaco-dialog-box");
+  await dialog.waitFor({ state: "visible", timeout: timeouts.link });
+  const text = await dialog.innerText();
+  await dialog
+    .locator(".monaco-button", { hasText: /^Open$/ })
+    .first()
+    .click();
+  return text.slice(0, 500);
+}
