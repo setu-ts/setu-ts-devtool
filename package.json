@@ -114,7 +114,8 @@
     "test:egress": "node scripts/release/host-lanes.mjs --egress",
     "test:crash": "node scripts/release/host-lanes.mjs --crash",
     "test:stress": "node scripts/release/host-lanes.mjs --stress",
-    "test:web": "node scripts/release/host-lanes.mjs --web"
+    "test:web": "node scripts/release/host-lanes.mjs --web",
+    "test:reproducible-vsix": "node scripts/release/reproduce-vsix.mjs"
   },
   "dependencies": {
     "jsonc-parser": "3.3.1"
