@@ -163,3 +163,75 @@ export function mergeRoles(maps) {
     for (const [tid, role] of map) if (!merged.has(tid)) merged.set(tid, role);
   return merged;
 }
+
+// File access during refusal invocations (plan: Restricted/virtual runs add
+// openat, newfstatat, readlink and readlinkat tracing, bracketed by the
+// driver's timestamps). Lines come from `strace -f -ttt`.
+const FILE_CALL = /^(\d+) +(\d+\.\d+) +(\w+)\((.*)$/;
+
+/**
+ * With no disk workspace (virtual), the files only Setu-TS reads: built-in
+ * extensions read their own package.json, so npm manifests are left out.
+ */
+const SETU_FILE =
+  /(?:^|\/)(?:setu\.workspace\.json|setu\.config\.ts|main\.dev\.ts|deno\.jsonc?|deno\.lock|\.npmrc|bun\.lockb?)$/;
+
+/** One event per traced file call that names a path. */
+export function parseFileTrace(text) {
+  const events = [];
+  for (const line of text.split("\n")) {
+    const match = FILE_CALL.exec(line);
+    if (!match) continue;
+    const path = /"((?:[^"\\]|\\.)*)"/.exec(match[4])?.[1];
+    if (path === undefined) continue;
+    events.push({
+      tid: Number(match[1]),
+      time: Number(match[2]),
+      call: match[3],
+      path,
+    });
+  }
+  return events;
+}
+
+/**
+ * Accesses inside [start, end]. The extension host also runs built-in
+ * extensions (the npm extension probes package.json), so within it only
+ * Setu-TS files count; in the workspace no process may touch an npm or
+ * Setu-TS project file except those editor probes. With no disk workspace
+ * (virtual), Setu-TS files anywhere count. Everything else is tallied.
+ */
+export function classifyFiles(
+  events,
+  { bracket: [start, end], workspace, roles },
+) {
+  const violations = [];
+  const editor = new Map();
+  for (const event of events) {
+    if (event.time < start || event.time > end) continue;
+    const role = roles.get(event.tid) ?? "editor";
+    const inWorkspace =
+      workspace !== null &&
+      (event.path === workspace || event.path.startsWith(workspace + "/"));
+    const relative = inWorkspace
+      ? event.path.slice(workspace.length) || "/"
+      : event.path;
+    const setu = SETU_FILE.test(event.path);
+    if ((inWorkspace || workspace === null) && setu)
+      violations.push({
+        role,
+        reason: role === "extension-host" ? "workspace" : "project-file",
+        call: event.call,
+        path: relative,
+      });
+    else if (inWorkspace)
+      editor.set(
+        `${role}:${relative}`,
+        (editor.get(`${role}:${relative}`) ?? 0) + 1,
+      );
+  }
+  return {
+    violations,
+    editor: [...editor].map(([key, count]) => ({ path: key, count })),
+  };
+}

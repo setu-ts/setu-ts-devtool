@@ -564,3 +564,238 @@ export async function openDocumentation(page, frame, label = "Security") {
     .click();
   return text.slice(0, 500);
 }
+
+/** Visible notifications' messages. */
+export async function notifications(page) {
+  return (
+    await page.locator(".notification-list-item-message").allInnerTexts()
+  ).map((text) => text.slice(0, 300));
+}
+
+/** After a restart: no Live session and no inspection panel came back. */
+export async function nothingRestored(page) {
+  await sleep(timeouts.restart);
+  const status = await statusText(page);
+  if (status === "Setu: Live")
+    throw new Error("A session was restored or reattached");
+  const panels = await Promise.all(
+    page.frames().map((frame) =>
+      frame
+        .locator("h1", { hasText: "Setu-TS Inspection" })
+        .count()
+        .catch(() => 0),
+    ),
+  );
+  if (panels.some((count) => count > 0))
+    throw new Error("The inspection panel was restored");
+  return { status };
+}
+
+/**
+ * Filter terms that discriminate between timeline rows ("" clears), so a
+ * render that satisfies one is the host's answer, not a coincidence.
+ */
+export const STRESS_TERMS = ["request/", "middleware/", "", "handler"];
+
+/**
+ * One UI action measured inside the panel: from the input event to the
+ * first re-render that shows its result, observed with a MutationObserver,
+ * so the driver's own round trips are not counted. Every third action
+ * selects a record (clearing the filter instead when no row is shown).
+ * Returns { kind, ms }; 3000 ms means no satisfying render came in time.
+ */
+export async function measuredAction(frame, index) {
+  const select = index % 3 === 2;
+  const term = STRESS_TERMS[index % STRESS_TERMS.length];
+  return frame.evaluate(
+    ({ select, term }) =>
+      new Promise((resolve) => {
+        const timeline = () =>
+          [...document.querySelectorAll("section")].find(
+            (section) =>
+              section.querySelector("h2")?.textContent === "Request timeline",
+          );
+        const rows = () => [
+          ...(timeline()?.querySelectorAll("ol button") ?? []),
+        ];
+        const before = document.querySelector("h1");
+        let kind = select ? "select" : "filter";
+        let wanted = term;
+        const started = performance.now();
+        if (select && rows().length > 0) rows()[0].click();
+        else {
+          if (select) {
+            kind = "filter";
+            wanted = "";
+          }
+          const input = document.querySelector("input[type=search]");
+          input.value = wanted;
+          input.dispatchEvent(new Event("input"));
+        }
+        // Every host frame re-renders the panel (a new heading element).
+        // A selection is answered by the host's next frame: under streaming
+        // the clicked record may already be evicted, which the host ignores.
+        const done = () =>
+          document.querySelector("h1") !== before &&
+          (kind === "select" ||
+            rows().every((row) => row.textContent.includes(wanted)));
+        let observer;
+        const finish = (ms) => {
+          observer?.disconnect();
+          clearTimeout(timer);
+          resolve({ kind, ms });
+        };
+        const timer = setTimeout(() => finish(3000), 3000);
+        observer = new MutationObserver(() => {
+          if (done()) finish(performance.now() - started);
+        });
+        observer.observe(document.body, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          characterData: true,
+        });
+      }),
+    { select, term },
+  );
+}
+
+/**
+ * The 100-message burst: synchronous input events whose last clears the
+ * filter. Under the panel's message budget the host applies an early one, so
+ * the timeline stays empty although the box is clear; a single later change
+ * recovers it. A panel disposed by the burst counts as refused and is reopened.
+ */
+export async function burst(page, frame, count = 100) {
+  await frame.evaluate((n) => {
+    const input = document.querySelector("input[type=search]");
+    for (let i = 0; i < n; i++) {
+      input.value = i === n - 1 ? "" : "zz-no-match";
+      input.dispatchEvent(new Event("input"));
+    }
+  }, count);
+  await sleep(timeouts.restart);
+  let panelDisposed = false;
+  let rows = null;
+  try {
+    rows = (await panelState(frame)).timeline.length;
+  } catch {
+    panelDisposed = true;
+  }
+  const refused = panelDisposed || rows === 0;
+  await sleep(timeouts.restart);
+  let current = panelDisposed ? await openInspection(page) : frame;
+  await current.locator("input[type=search]").fill("x");
+  await sleep(timeouts.refresh);
+  await current.locator("input[type=search]").fill("");
+  const recovered = await until(
+    async () => (await panelState(current)).timeline.length > 0,
+    {
+      what: "the panel's recovery after the burst",
+    },
+  ).then(
+    () => true,
+    () => false,
+  );
+  return {
+    refused,
+    rowsAfterBurst: rows,
+    panelDisposed,
+    recovered,
+    frame: current,
+  };
+}
+
+/**
+ * The stress workflow on a Live session (plan): load and paced UI actions
+ * together, the burst, 25 Clear cycles, five hide/reopen cycles, then Stop.
+ * `hooks.baseline()` runs on the idle panel before the load, `hooks.settle()`
+ * after the workload; `loadRun()` starts the request load.
+ */
+export async function stressWorkflow(
+  page,
+  {
+    http,
+    loadRun,
+    hooks,
+    actions = 1000,
+    paceMs = 125,
+    clears = 25,
+    reopens = 5,
+  },
+) {
+  await until(async () => (await http("/ready")) === 200, {
+    timeoutMs: timeouts.ready,
+    what: "the application's /ready",
+  });
+  let frame = await openInspection(page);
+  // Renderer frame gaps, measured in the workbench page itself.
+  await page.evaluate(() => {
+    const state = { max: 0, count: 0, over50: 0, last: performance.now() };
+    globalThis.__setuFrames = state;
+    const loop = (time) => {
+      const gap = time - state.last;
+      state.last = time;
+      state.count++;
+      if (gap > state.max) state.max = gap;
+      if (gap > 50) state.over50++;
+      if (globalThis.__setuFrames === state) requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  });
+  await hooks.baseline();
+  const loading = loadRun();
+  const latencies = [];
+  for (let index = 0; index < actions; index++) {
+    const started = Date.now();
+    const { ms } = await measuredAction(frame, index);
+    latencies.push(ms);
+    const rest = paceMs - (Date.now() - started);
+    if (rest > 0) await sleep(rest);
+  }
+  const loaded = await loading;
+  await frame.locator("input[type=search]").fill("");
+  const quality = (await panelState(frame)).quality;
+  const burstResult = await burst(page, frame);
+  frame = burstResult.frame;
+  for (let cycle = 0; cycle < clears; cycle++) {
+    await frame.locator("button", { hasText: "Clear capture" }).click();
+    await until(async () => (await panelState(frame)).timeline.length === 0, {
+      what: `Clear cycle ${cycle + 1}`,
+    });
+  }
+  let staleAfterClear = false;
+  for (let cycle = 0; cycle < reopens; cycle++) {
+    await closeActiveEditor(page);
+    frame = await openInspection(page);
+    if ((await until(async () => panelState(frame))).timeline.length > 0)
+      staleAfterClear = true;
+  }
+  const frames = await page.evaluate(() => {
+    const state = globalThis.__setuFrames;
+    globalThis.__setuFrames = null;
+    return state
+      ? {
+          maxGapMs: Math.round(state.max),
+          frames: state.count,
+          gapsOver50Ms: state.over50,
+        }
+      : null;
+  });
+  const settled = await hooks.settle();
+  await frame.locator("button", { hasText: "Stop application" }).click();
+  await until(async () => (await statusText(page)) === "Setu: Idle", {
+    timeoutMs: timeouts.capture,
+    what: "Idle after Stop",
+  });
+  const { refused, rowsAfterBurst, panelDisposed, recovered } = burstResult;
+  return {
+    latencies,
+    loaded,
+    quality,
+    burst: { refused, rowsAfterBurst, panelDisposed, recovered },
+    staleAfterClear,
+    settled,
+    frames,
+  };
+}

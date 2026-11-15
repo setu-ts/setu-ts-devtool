@@ -11,12 +11,16 @@ import {
 } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   canary,
   checkOpened,
   closedPorts,
+  crashFixture,
   egressFixture,
+  fileTracing,
+  rerunOnce,
+  stressFixture,
   freePort,
   httpStatus,
   linkRecorder,
@@ -28,10 +32,27 @@ import {
 } from "../../scripts/release/host-lanes.mjs";
 import {
   classify,
+  classifyFiles,
   mergeRoles,
+  parseFileTrace,
   parseTrace,
   rolesFrom,
 } from "../../scripts/release/audit-network.mjs";
+
+const fileDeps = {
+  classifyFiles,
+  parseFileTrace,
+  productActivated: async () => false,
+};
+
+/** Writes what strace would have written to the run's -o path. */
+async function writeTrace(options, text) {
+  const [command, args] = options.wrap("code", ["--x"]);
+  assert.equal(command, "strace");
+  const path = args[args.indexOf("-o") + 1];
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, text);
+}
 
 async function scratch(run) {
   const root = await mkdtemp(join(tmpdir(), "host-lanes-"));
@@ -175,6 +196,8 @@ test("a busy port, a lingering process or an open port fails the trusted fixture
 });
 
 const refusal = (overrides = {}) => ({
+  bracket: [0, 1e12],
+  extensionHost: { pid: 1, tids: [1] },
   commands: {
     refresh: { offered: false, dialogs: [], notifications: [] },
     launch: { offered: false, dialogs: [], notifications: [] },
@@ -191,14 +214,16 @@ test("the restricted lane copies the fixture outside trusted folders and require
     let workspace;
     const run = (driven) => async (options) => {
       workspace = options.workspace;
+      await writeTrace(options, "");
       assert.ok((await stat(join(workspace, "deno.json"))).isFile());
       await assert.rejects(stat(join(workspace, "node_modules")));
-      return { driven };
+      return { driven, dirs: { user: "/u" } };
     };
     const deps = {
       source,
       scratch: (name) => `/s/${name}`,
       driveRefusal: null,
+      ...fileDeps,
     };
     const passed = await restrictedLane({ ...deps, hostRun: run(refusal()) });
     assert.ok(workspace.startsWith(tmpdir()));
@@ -235,22 +260,44 @@ test("the restricted lane copies the fixture outside trusted folders and require
     );
   }));
 
-test("the virtual lane requires that no product command is offered", async () => {
-  const deps = (driven) => ({
-    scratch: () => "/s",
-    driveRefusal: null,
-    hostRun: async () => ({ driven }),
-  });
-  assert.deepEqual((await virtualLane(deps(refusal()))).detail, refusal());
-  await assert.rejects(
-    virtualLane(
-      deps(
-        refusal({ refresh: { offered: true, dialogs: [], notifications: [] } }),
+test("the virtual lane requires that no product command is offered", () =>
+  scratch(async (root) => {
+    const deps = (driven, trace = "") => ({
+      ...fileDeps,
+      scratch: () => join(root, "virtual"),
+      driveRefusal: null,
+      hostRun: async (options) => {
+        await writeTrace(options, trace);
+        return { driven, dirs: { user: "/u" } };
+      },
+    });
+    const passed = await virtualLane(deps(refusal()));
+    assert.deepEqual(passed.detail.files, { violations: [], editor: [] });
+    await assert.rejects(
+      virtualLane(
+        deps(
+          refusal({
+            refresh: { offered: true, dialogs: [], notifications: [] },
+          }),
+        ),
       ),
-    ),
-    /offered refresh/,
-  );
-});
+      /offered refresh/,
+    );
+    await assert.rejects(
+      virtualLane(
+        deps(
+          refusal(),
+          '9 5.000000 openat(AT_FDCWD, "/x/setu.workspace.json", O_RDONLY) = 3',
+        ),
+      ),
+      /File access during refusal/,
+    );
+    const { bracket, ...unbracketed } = refusal();
+    await assert.rejects(
+      virtualLane(deps(unbracketed)),
+      /did not record its bracket/,
+    );
+  }));
 
 test("the canary records a request's method and host only", async () => {
   const probe = await canary();
@@ -496,5 +543,236 @@ test("evidence lands under hosts/<product> or the named area", () =>
         root,
         ".tmp/release/d04/evidence/network/code-oss-trusted-d04-deno.json",
       ),
+    );
+  }));
+
+test("file tracing wraps the editor in strace with timestamps", () => {
+  const [command, args] = fileTracing("/t")("code", ["--a"]);
+  assert.equal(command, "strace");
+  assert.deepEqual(args.slice(0, 3), ["-f", "-ttt", "-qq"]);
+  assert.deepEqual(args.slice(-4), ["-o", "/t", "code", "--a"]);
+});
+
+/** Fakes for the crash lane. */
+function crashDeps({
+  survivors = [],
+  open = false,
+  extensionHost = 99,
+  under = [],
+} = {}) {
+  const calls = { cleanup: [] };
+  return {
+    calls,
+    restoreFixture: async (name) => `/fixtures/${name}`,
+    fixtureExpectation: (name, dir) => ({
+      name,
+      dir,
+      workspace: name.endsWith("-ws"),
+    }),
+    portClosed: async () => !open,
+    processesUnder: async () => under,
+    scratch: (name) => `/s/${name}`,
+    fixturesRoot: "/fixtures",
+    processRecord: async (pid) =>
+      survivors.includes(pid)
+        ? { pid, startTime: "1", cmdline: "deno run main.ts" }
+        : null,
+    revalidatedCleanup: async (records, root) => {
+      calls.cleanup.push({ records, root });
+      return { groups: records.length ? [7] : [], killed: [] };
+    },
+    hostRun: async (options) => ({
+      driven: await options.drive({}),
+      survivors: [],
+      dirs: { scratch: "/s" },
+      startedAt: "s",
+      endedAt: "e",
+    }),
+    driveCrash: async () => ({
+      extensionHost,
+      records: [
+        { pid: 1, startTime: "1" },
+        { pid: 2, startTime: "1" },
+      ],
+      afterCrash: { status: null },
+    }),
+    driveReopen: async () => ({ status: null }),
+  };
+}
+
+test("the crash lane records survivors, reopens and cleans up revalidated groups", async () => {
+  const clean = await crashFixture("d04-deno-ws", crashDeps());
+  assert.deepEqual(clean.applicationSurvivors, []);
+  assert.deepEqual(clean.reopened, { status: null });
+  assert.equal(clean.crash.recorded, 2);
+  const deps = crashDeps({ survivors: [2] });
+  const survived = await crashFixture("d04-node-ws", deps);
+  assert.deepEqual(survived.applicationSurvivors, [
+    { pid: 2, command: "deno run main.ts" },
+  ]);
+  assert.equal(deps.calls.cleanup[0].root, "/fixtures");
+  assert.deepEqual(
+    deps.calls.cleanup[0].records.map(({ pid }) => pid),
+    [2],
+  );
+});
+
+test("the crash lane fails without a host, with busy ports or with leftovers", async () => {
+  await assert.rejects(
+    crashFixture("d04-deno-ws", crashDeps({ extensionHost: null })),
+    /was not identified/,
+  );
+  await assert.rejects(
+    crashFixture("d04-deno-ws", crashDeps({ open: true })),
+    /Ports .* are in use/,
+  );
+  await assert.rejects(
+    crashFixture("d04-deno", crashDeps({ under: [5] })),
+    /After cleanup the launch left/,
+  );
+});
+
+/** Fakes for the stress lane. */
+function stressDeps(driven, { evaluate = () => [], under = [] } = {}) {
+  const runs = [];
+  return {
+    runs,
+    restoreFixture: async (name) => `/fixtures/${name}`,
+    fixtureExpectation: (name, dir) => ({ name, dir }),
+    freePort: (() => {
+      let next = 45000;
+      return async () => next++;
+    })(),
+    portClosed: async () => true,
+    processesUnder: async () => under,
+    httpStatus: () => async () => 200,
+    scratch: (name) => `/s/${name}`,
+    parseQuality: (text) => ({ text }),
+    percentile: (values) => (values.length ? Math.max(...values) : null),
+    evaluateStress: evaluate,
+    hostRun: async (options) => {
+      runs.push(options);
+      return {
+        driven: await options.drive({}),
+        survivors: [],
+        dirs: {},
+        startedAt: "s",
+        endedAt: "e",
+      };
+    },
+    driveStress: async (session, fixture, ports) => ({ ...driven, ports }),
+  };
+}
+
+const DRIVEN = {
+  latencies: [10, 20],
+  rss: { baseline: 1, settled: 2 },
+  heap: { baseline: 1, settled: 2 },
+  quality: "host evictions 5",
+  burst: { refused: true, recovered: true },
+  staleAfterClear: false,
+  frames: { maxGapMs: 16 },
+  loaded: { count: 50000 },
+};
+
+test("the stress lane enables the overlay, opens the inspector and summarises", async () => {
+  const deps = stressDeps(DRIVEN);
+  const result = await stressFixture("d04-deno", deps);
+  assert.equal(deps.runs[0].extraEnv.SETU_D04_STRESS, "1");
+  const [, args] = deps.runs[0].wrap("code", ["--x"]);
+  assert.equal(args[0], "--inspect-extensions=45001");
+  assert.equal(result.p95LatencyMs, 20);
+  assert.equal(result.maxLatencyMs, 20);
+  assert.deepEqual(result.quality, { text: "host evictions 5" });
+  assert.equal(result.actions, 2);
+});
+
+test("a stress breach carries its measurements; rerunOnce keeps both", async () => {
+  const breach = stressDeps(DRIVEN, {
+    evaluate: () => ["UI action p95 900 ms exceeds 500 ms"],
+  });
+  const error = await stressFixture("d04-deno", breach).catch((e) => e);
+  assert.match(error.message, /p95 900 ms/);
+  assert.equal(error.measure.actions, 2);
+  const leftover = await stressFixture(
+    "d04-deno",
+    stressDeps({ ...DRIVEN, latencies: [] }, { under: [3] }),
+  ).catch((e) => e);
+  assert.match(leftover.message, /after Stop the launch left/);
+  assert.equal(leftover.measure.p95LatencyMs, -1);
+  let attempt = 0;
+  const flaky = async () => {
+    if (attempt++ === 0)
+      throw Object.assign(new Error("outlier"), { measure: { a: 1 } });
+    return { ok: true };
+  };
+  assert.deepEqual(await rerunOnce(flaky), {
+    ok: true,
+    outlier: { problems: "outlier", measure: { a: 1 } },
+  });
+  const twice = await rerunOnce(async () => {
+    throw Object.assign(new Error(`breach ${attempt++}`), {
+      measure: { n: attempt },
+    });
+  }).catch((e) => e);
+  assert.match(twice.message, /breach 3 \(first run: breach 2\)/);
+  assert.deepEqual(Object.keys(twice.measure), ["first", "second"]);
+  await assert.rejects(
+    rerunOnce(async () => {
+      throw new Error("not a breach");
+    }),
+    /not a breach/,
+  );
+});
+
+import { normalCleanup } from "../../scripts/release/host-lanes.mjs";
+
+test("the normal-cleanup summary passes only when every fixture left nothing", () => {
+  const clean = { ports: { 49191: true }, processes: [] };
+  const run = {
+    afterClose: clean,
+    end: clean,
+    survivors: [],
+    startedAt: "a",
+    endedAt: "b",
+  };
+  const passed = normalCleanup([
+    { name: "trusted-d04-deno", run },
+    { name: "trusted-d04-node", run: { ...run, endedAt: "c" } },
+  ]);
+  assert.equal(passed.result, "pass");
+  assert.deepEqual([passed.startedAt, passed.endedAt], ["a", "c"]);
+  assert.equal(
+    normalCleanup([
+      {
+        name: "x",
+        run: { ...run, end: { ports: { 49191: false }, processes: [] } },
+      },
+    ]).result,
+    "fail",
+  );
+  assert.equal(
+    normalCleanup([{ name: "x", run: { ...run, survivors: [5] } }]).result,
+    "fail",
+  );
+  assert.equal(normalCleanup([{ name: "x", error: "boom" }]).result, "fail");
+  assert.equal(normalCleanup([]).result, "fail");
+});
+
+test("a refusal context where the product activated fails", () =>
+  scratch(async (root) => {
+    const deps = {
+      ...fileDeps,
+      productActivated: async (userDir) => userDir === "/u",
+      scratch: () => join(root, "virtual"),
+      driveRefusal: null,
+      hostRun: async (options) => {
+        await writeTrace(options, "");
+        return { driven: refusal(), dirs: { user: "/u" } };
+      },
+    };
+    await assert.rejects(
+      virtualLane(deps),
+      /The product activated in a refusal context/,
     );
   }));

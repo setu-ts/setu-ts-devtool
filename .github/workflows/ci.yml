@@ -17,6 +17,10 @@ jobs:
         with:
           deno-version: "2.9.6"
       - run: npm ci
+        env:
+          # @vscode/test-web's browser package downloads Chromium on install;
+          # CI runs no browser lane, and the release lanes install it apart.
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
       - id: framework
         run: node -e 'console.log("commit=" + require("./scripts/framework-pin.json").commit)' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

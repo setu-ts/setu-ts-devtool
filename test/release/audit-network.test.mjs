@@ -194,3 +194,70 @@ test("role maps merge across snapshots, first role kept", () => {
     ],
   );
 });
+
+import {
+  classifyFiles,
+  parseFileTrace,
+} from "../../scripts/release/audit-network.mjs";
+
+const FILES = [
+  '10 100.000000 openat(AT_FDCWD, "/ws/deno.json", O_RDONLY) = 3',
+  '10 101.500000 statx(AT_FDCWD, "/ws/src", AT_STATX_SYNC_AS_STAT, STATX_ALL, 0x7ff) = 0',
+  '20 101.600000 statx(AT_FDCWD, "/ws/.vscode/settings.json", 0, 0, 0x1) = -1 ENOENT',
+  '20 101.700000 openat(AT_FDCWD, "/ws/setu.workspace.json", O_RDONLY) = 3',
+  '20 101.800000 openat(AT_FDCWD, "/usr/lib/code/extensions/git/package.json", O_RDONLY) = 3',
+  '20 101.900000 openat(AT_FDCWD, "/elsewhere/main.dev.ts", O_RDONLY) = 3',
+  '20 102.000000 readlink("/ws", 0x1, 4096) = -1 EINVAL',
+  "20 102.100000 close(3) = 0",
+  "garbage",
+].join("\n");
+
+test("file trace lines yield time-stamped path events", () => {
+  const events = parseFileTrace(FILES);
+  assert.equal(events.length, 7);
+  assert.deepEqual(events[0], {
+    tid: 10,
+    time: 100,
+    call: "openat",
+    path: "/ws/deno.json",
+  });
+});
+
+test("in the bracket no process may touch a Setu-TS file; built-in probes are tallied", () => {
+  const roles = new Map([[10, "extension-host"]]);
+  const events = parseFileTrace(FILES);
+  const result = classifyFiles(events, {
+    bracket: [100, 103],
+    workspace: "/ws",
+    roles,
+  });
+  assert.deepEqual(
+    result.violations.map(
+      ({ role, reason, path }) => `${role}:${reason}:${path}`,
+    ),
+    [
+      "extension-host:workspace:/deno.json",
+      "editor:project-file:/setu.workspace.json",
+    ],
+  );
+  assert.deepEqual(result.editor, [
+    { path: "extension-host:/src", count: 1 },
+    { path: "editor:/.vscode/settings.json", count: 1 },
+    { path: "editor:/", count: 1 },
+  ]);
+  // Without a disk workspace, Setu-TS files anywhere count.
+  const virtual = classifyFiles(events, {
+    bracket: [101, 103],
+    workspace: null,
+    roles,
+  });
+  assert.deepEqual(
+    virtual.violations.map(({ path }) => path),
+    ["/ws/setu.workspace.json", "/elsewhere/main.dev.ts"],
+  );
+  assert.deepEqual(
+    classifyFiles(events, { bracket: [0, 1], workspace: "/ws", roles })
+      .violations,
+    [],
+  );
+});

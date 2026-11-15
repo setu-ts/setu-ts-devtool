@@ -476,3 +476,131 @@ test("the documentation link is confirmed through the editor's own dialog", asyn
   assert.match(text, /open the external website/);
   assert.equal(ui.opened, true);
 });
+
+import {
+  burst,
+  measuredAction,
+  notifications,
+  nothingRestored,
+  stressWorkflow,
+} from "../../scripts/release/drive-editor.mjs";
+
+test("notifications and the nothing-restored check", async () => {
+  const { ui } = product();
+  ui.notifications.push("x".repeat(400));
+  assert.equal((await notifications(ui))[0].length, 300);
+  assert.deepEqual(await nothingRestored(ui), { status: "Setu: Idle" });
+  ui.status = "Setu: Live";
+  await assert.rejects(nothingRestored(ui), /restored or reattached/);
+  ui.status = "Setu: Idle";
+  ui.panel = new FakePanel();
+  await assert.rejects(nothingRestored(ui), /panel was restored/);
+});
+
+test("measured actions alternate filters and selection inside the panel", async () => {
+  const panel = new FakePanel();
+  const seen = [];
+  panel.evaluateResult = (arg) => {
+    seen.push(arg);
+    return { kind: arg.select ? "select" : "filter", ms: 12 };
+  };
+  assert.deepEqual(await measuredAction(panel, 0), { kind: "filter", ms: 12 });
+  assert.deepEqual(await measuredAction(panel, 2), { kind: "select", ms: 12 });
+  assert.deepEqual(seen, [
+    { select: false, term: "request/" },
+    { select: true, term: "" },
+  ]);
+});
+
+test("the burst is refused when the host keeps an early value, and recovers", async () => {
+  const { ui, capture } = product();
+  ui.panel = capture;
+  capture.request("op1");
+  // The host applied an early message: the timeline stays filtered empty.
+  capture.evaluateResult = () => (capture.filter = "zz-no-match");
+  const result = await burst(ui, capture, 100);
+  assert.deepEqual(
+    [
+      result.refused,
+      result.rowsAfterBurst,
+      result.panelDisposed,
+      result.recovered,
+    ],
+    [true, 0, false, true],
+  );
+  // All 100 applied: the box and the timeline agree, so nothing was refused.
+  capture.evaluateResult = () => (capture.filter = "");
+  assert.equal((await burst(ui, capture, 100)).refused, false);
+  // A panel that went away counts as refused and is reopened.
+  const gone = new FakePanel();
+  gone.evaluateResult = () => {};
+  gone.locator = (selector) => {
+    if (selector === "body") throw new Error("frame detached");
+    return FakePanel.prototype.locator.call(gone, selector);
+  };
+  const disposed = await burst(ui, gone, 100);
+  assert.equal(disposed.panelDisposed, true);
+  assert.equal(disposed.frame, capture);
+  // A panel that never shows rows again has not recovered.
+  const empty = product();
+  empty.ui.panel = empty.capture;
+  empty.capture.evaluateResult = () => {};
+  assert.equal((await burst(empty.ui, empty.capture, 100)).recovered, false);
+});
+
+test("the stress workflow runs load and actions, the burst, Clears and reopens", async () => {
+  globalThis.requestAnimationFrame ??= (callback) =>
+    setTimeout(() => callback(performance.now()), 2);
+  const { ui, capture, http } = product({ status: "Setu: Live" });
+  capture.evaluateResult = (arg) =>
+    typeof arg === "number"
+      ? (capture.filter = "zz-no-match")
+      : { kind: "filter", ms: 40 };
+  const calls = [];
+  const result = await stressWorkflow(ui, {
+    http,
+    loadRun: async () => {
+      for (let i = 0; i < 5; i++) await http("/items");
+      return { count: 5 };
+    },
+    hooks: {
+      baseline: async () => calls.push("baseline"),
+      settle: async () => calls.push("settle"),
+    },
+    actions: 6,
+    paceMs: 1,
+    clears: 2,
+    reopens: 2,
+  });
+  assert.deepEqual(calls, ["baseline", "settle"]);
+  assert.deepEqual(result.latencies, [40, 40, 40, 40, 40, 40]);
+  assert.deepEqual(result.loaded, { count: 5 });
+  assert.equal(result.burst.refused, true);
+  assert.equal(result.staleAfterClear, false);
+  assert.ok(
+    result.frames === null || typeof result.frames.maxGapMs === "number",
+  );
+  assert.equal(ui.status, "Setu: Idle");
+  // Records reappearing in a reopened panel are reported.
+  const stale = product({ status: "Setu: Live" });
+  stale.capture.evaluateResult = (arg) =>
+    typeof arg === "number"
+      ? (stale.capture.filter = "zz-no-match")
+      : { kind: "filter", ms: 1 };
+  stale.ui.commands[TITLES.inspect] = () => {
+    stale.ui.panel = stale.capture;
+    if (stale.capture.rows.length === 0 && stale.reopened++ > 0)
+      stale.capture.request("old");
+  };
+  stale.reopened = 0;
+  const staleResult = await stressWorkflow(stale.ui, {
+    http: stale.http,
+    loadRun: async () => ({}),
+    hooks: { baseline: async () => {}, settle: async () => {} },
+    actions: 1,
+    paceMs: 1,
+    clears: 1,
+    reopens: 2,
+  });
+  assert.equal(staleResult.staleAfterClear, true);
+});

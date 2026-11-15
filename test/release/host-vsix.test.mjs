@@ -805,3 +805,114 @@ test("fixture expectations and evidence records", () => {
     /Invalid evidence: context is invalid/,
   );
 });
+
+import {
+  extensionHost,
+  processRecord,
+  revalidatedCleanup,
+} from "../../scripts/release/host-vsix.mjs";
+
+test("the extension host is the process holding exthost.log open", () =>
+  scratch(async (root) => {
+    const p = join(root, "proc");
+    await proc(p, 1, { tids: [1] });
+    await proc(p, 2, { tids: [2, 3] });
+    await mkdir(join(p, "1/fd"));
+    await mkdir(join(p, "2/fd"));
+    await symlink("/logs/window1/renderer.log", join(p, "1/fd/5"));
+    await symlink("/logs/window1/exthost/exthost.log", join(p, "2/fd/7"));
+    assert.deepEqual(await extensionHost([1, 2], p), { pid: 2, tids: [2, 3] });
+    assert.equal(await extensionHost([1], p), null);
+    assert.equal(await extensionHost([9], p), null);
+  }));
+
+test("process records carry start time, group, title and directory", () =>
+  scratch(async (root) => {
+    const p = join(root, "proc");
+    await proc(p, 7, { cmdline: "deno\0run\0main.ts", cwd: root });
+    await writeFile(
+      join(p, "7/stat"),
+      `7 (deno) S 1 70 70 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 12345 0`,
+    );
+    assert.deepEqual(await processRecord(7, p), {
+      pid: 7,
+      ppid: 1,
+      pgid: 70,
+      startTime: "12345",
+      cmdline: "deno run main.ts",
+      cwd: root,
+    });
+    assert.equal(await processRecord(8, p), null);
+    await proc(p, 9, {});
+    assert.equal((await processRecord(9, p)).cwd, null);
+  }));
+
+test("external cleanup signals only revalidated groups under the fixtures", async () => {
+  const record = (pid, extra = {}) => ({
+    pid,
+    pgid: 50,
+    startTime: "1",
+    cmdline: "deno run",
+    cwd: "/fx/a",
+    ...extra,
+  });
+  const alive = new Map([
+    [1, record(1)],
+    [2, record(2)],
+  ]);
+  const signals = [];
+  const kill = (target, signal) => {
+    signals.push(`${target}:${signal}`);
+    if (signal === "SIGKILL") alive.clear();
+    else alive.delete(1);
+  };
+  const result = await revalidatedCleanup(
+    [record(1), record(2), record(3)],
+    "/fx",
+    { read: async (pid) => alive.get(pid) ?? null, kill, graceMs: 30 },
+  );
+  assert.deepEqual(result, { groups: [50], killed: [2] });
+  assert.deepEqual(signals, ["-50:SIGTERM", "-50:SIGKILL"]);
+  for (const [changed, why] of [
+    [{ startTime: "2" }, "start time"],
+    [{ pgid: 51 }, "group"],
+    [{ cmdline: "other" }, "command"],
+    [{ cwd: "/elsewhere" }, "directory"],
+    [{ cwd: null }, "missing directory"],
+  ])
+    await assert.rejects(
+      revalidatedCleanup([record(4)], "/fx", {
+        read: async () => record(4, changed),
+        kill: () => assert.fail(why),
+      }),
+      /no longer matches its record/,
+      why,
+    );
+  const gone = await revalidatedCleanup([record(5)], "/fx", {
+    read: async () => record(5, { cwd: "/fx" }),
+    kill: () => {
+      throw new Error("ESRCH");
+    },
+    graceMs: 10,
+  });
+  assert.deepEqual(gone.groups, [50]);
+});
+
+import { productActivated } from "../../scripts/release/host-vsix.mjs";
+
+test("product activation is read from the profile's extension-host logs", () =>
+  scratch(async (root) => {
+    assert.equal(await productActivated(join(root, "none")), false);
+    const log = join(root, "logs/20261116T000000/window1/exthost/exthost.log");
+    await mkdir(dirname(log), { recursive: true });
+    await writeFile(
+      log,
+      "[info] ExtensionService#_doActivateExtension vscode.git, startup: false\n",
+    );
+    assert.equal(await productActivated(root), false);
+    await writeFile(
+      log,
+      "[info] ExtensionService#_doActivateExtension setu-ts.setu-ts-devtool, startup: false, activationEvent: 'onCommand'\n",
+    );
+    assert.equal(await productActivated(root), true);
+  }));

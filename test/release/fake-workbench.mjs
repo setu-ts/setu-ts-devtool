@@ -100,6 +100,9 @@ export class FakeWorkbench {
   }
   async waitForSelector() {}
   async screenshot() {}
+  async evaluate(fn, arg) {
+    return fn(arg);
+  }
   frames() {
     return this.panel ? [this.panel] : [];
   }

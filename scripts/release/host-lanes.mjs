@@ -13,6 +13,13 @@ import { fileURLToPath } from "node:url";
 
 export const EVIDENCE = ".tmp/release/d04/evidence";
 export const FIXTURES = ".tmp/release-fixtures";
+/** Lanes run by their own npm script, recorded in the trusted context. */
+export const LANE_SCRIPTS = {
+  egress: "test:egress",
+  crash: "test:crash",
+  stress: "test:stress",
+  web: "test:web",
+};
 export const TRUSTED_FIXTURES = [
   "d04-deno",
   "d04-node",
@@ -21,7 +28,12 @@ export const TRUSTED_FIXTURES = [
 ];
 
 /** Arguments: --product <code-oss|vscode> and the contexts to run. */
-export function parseArgs(argv, products, contexts, extra = ["egress"]) {
+export function parseArgs(
+  argv,
+  products,
+  contexts,
+  extra = Object.keys(LANE_SCRIPTS),
+) {
   const index = argv.indexOf("--product");
   const product = index === -1 ? undefined : argv[index + 1];
   if (!products.includes(product))
@@ -154,10 +166,12 @@ export async function restrictedLane(deps) {
       verbatimSymlinks: true,
       filter: (path) => !path.split("/").includes("node_modules"),
     });
+    const trace = join(outside, "files.trace");
     const run = await deps.hostRun({
       workspace,
       scratch: deps.scratch("restricted"),
       drive: deps.driveRefusal,
+      wrap: fileTracing(trace),
     });
     const offered = Object.entries(run.driven.commands)
       .filter(
@@ -171,11 +185,19 @@ export async function restrictedLane(deps) {
       throw new Error("The window was not in Restricted Mode");
     if (offered.length)
       throw new Error(`Restricted Mode let ${offered.join(", ")} through`);
+    const files = await refusalFiles(
+      deps,
+      trace,
+      run.driven,
+      workspace,
+      run.dirs.user,
+    );
     return {
       ...run,
       detail: {
         workspace: "temporary copy outside trusted folders",
         ...run.driven,
+        files,
       },
     };
   } finally {
@@ -185,17 +207,235 @@ export async function restrictedLane(deps) {
 
 /** The virtual context: an in-memory folder; no product command is offered. */
 export async function virtualLane(deps) {
+  const scratch = deps.scratch("virtual");
+  const trace = `${scratch}.files.trace`;
   const run = await deps.hostRun({
     workspace: null,
-    scratch: deps.scratch("virtual"),
+    scratch,
     drive: deps.driveRefusal,
+    wrap: fileTracing(trace),
   });
   const offered = Object.entries(run.driven.commands)
     .filter(([, result]) => result.offered)
     .map(([key]) => key);
   if (offered.length)
     throw new Error(`The virtual workspace offered ${offered.join(", ")}`);
-  return { ...run, detail: run.driven };
+  // No disk workspace: no process may touch a project file in the bracket.
+  const files = await refusalFiles(
+    deps,
+    trace,
+    run.driven,
+    null,
+    run.dirs.user,
+  );
+  return { ...run, detail: { ...run.driven, files } };
+}
+
+/** The strace wrapper for file access during a refusal run. */
+export function fileTracing(path) {
+  return (command, args) => [
+    "strace",
+    [
+      "-f",
+      "-ttt",
+      "-qq",
+      "-e",
+      "trace=openat,newfstatat,statx,readlink,readlinkat,access,faccessat2",
+      "-o",
+      path,
+      command,
+      ...args,
+    ],
+  ];
+}
+
+/**
+ * Classifies a refusal run's file trace: the driver bracketed its command
+ * invocations and named the extension host's threads.
+ */
+export async function refusalFiles(deps, trace, driven, workspace, userDir) {
+  if (await deps.productActivated(userDir))
+    throw new Error("The product activated in a refusal context");
+  if (!driven.bracket || !driven.extensionHost)
+    throw new Error(
+      "The refusal run did not record its bracket and extension host",
+    );
+  const roles = new Map(
+    driven.extensionHost.tids.map((tid) => [tid, "extension-host"]),
+  );
+  const result = deps.classifyFiles(
+    deps.parseFileTrace(await readFile(trace, "utf8")),
+    { bracket: driven.bracket, workspace, roles },
+  );
+  if (result.violations.length)
+    throw new Error(
+      `File access during refusal: ${JSON.stringify(result.violations.slice(0, 5))}`,
+    );
+  return result;
+}
+
+/**
+ * The crash lane (S16): a live workspace run whose extension host is killed.
+ * Records what the editor showed and which application processes survived,
+ * reopens the profile to prove nothing was recovered or reattached, then
+ * cleans up only revalidated recorded process groups under the fixtures.
+ */
+export async function crashFixture(name, deps) {
+  const dir = await deps.restoreFixture(name);
+  const fixture = deps.fixtureExpectation(name, dir);
+  const ports = fixture.workspace ? [49191, 43101, 43102] : [49191];
+  const busy = Object.entries(await closedPorts(ports, deps.portClosed)).filter(
+    ([, closed]) => !closed,
+  );
+  if (busy.length)
+    throw new Error(
+      `Ports ${busy.map(([port]) => port).join(", ")} are in use`,
+    );
+  const first = await deps.hostRun({
+    workspace: dir,
+    scratch: deps.scratch(`crash-${name}`),
+    drive: (session) => deps.driveCrash(session, fixture),
+  });
+  const { records, extensionHost } = first.driven;
+  if (!extensionHost)
+    throw new Error("The extension host was not identified before the crash");
+  const survivors = (
+    await Promise.all(
+      records.map(async (record) => {
+        const now = await deps.processRecord(record.pid);
+        return now && now.startTime === record.startTime ? now : null;
+      }),
+    )
+  ).filter(Boolean);
+  const reopened = await deps.hostRun({
+    workspace: dir,
+    reuse: first.dirs,
+    drive: (session) => deps.driveReopen(session),
+  });
+  const cleanup = await deps.revalidatedCleanup(survivors, deps.fixturesRoot);
+  const end = {
+    ports: await closedPorts(ports, deps.portClosed),
+    processes: await deps.processesUnder(dir),
+  };
+  if (Object.values(end.ports).includes(false) || end.processes.length)
+    throw new Error(`After cleanup the launch left ${JSON.stringify(end)}`);
+  return {
+    fixture: name,
+    startedAt: first.startedAt,
+    endedAt: reopened.endedAt,
+    dirs: first.dirs,
+    survivors: [...first.survivors, ...reopened.survivors],
+    crash: {
+      extensionHost,
+      recorded: records.length,
+      afterCrash: first.driven.afterCrash,
+    },
+    applicationSurvivors: survivors.map(({ pid, cmdline }) => ({
+      pid,
+      command: cmdline.slice(0, 120),
+    })),
+    reopened: reopened.driven,
+    cleanup,
+    end,
+  };
+}
+
+/**
+ * The stress lane: a standalone fixture with the stress overlay enabled, the
+ * extension host's inspector open for heap samples, and the fixed workload.
+ * A breach throws with the measurements attached, so the caller can rerun
+ * once and keep both.
+ */
+export async function stressFixture(name, deps) {
+  const dir = await deps.restoreFixture(name);
+  const fixture = deps.fixtureExpectation(name, dir);
+  const appPort = await deps.freePort();
+  const inspectPort = await deps.freePort();
+  const ports = [49191, appPort];
+  const busy = Object.entries(await closedPorts(ports, deps.portClosed)).filter(
+    ([, closed]) => !closed,
+  );
+  if (busy.length)
+    throw new Error(
+      `Ports ${busy.map(([port]) => port).join(", ")} are in use`,
+    );
+  const run = await deps.hostRun({
+    workspace: dir,
+    scratch: deps.scratch(`stress-${name}`),
+    // 1,000 paced actions, the burst, Clears, reopens and a 30 s settle.
+    timeoutMs: 30 * 60_000,
+    extraEnv: { PORT: String(appPort), SETU_D04_STRESS: "1" },
+    wrap: (command, args) => [
+      command,
+      [`--inspect-extensions=${inspectPort}`, ...args],
+    ],
+    drive: (session) =>
+      deps.driveStress(session, fixture, {
+        http: deps.httpStatus(appPort),
+        appPort,
+        inspectPort,
+      }),
+  });
+  const driven = run.driven;
+  const measure = {
+    latencies: driven.latencies,
+    rss: driven.rss,
+    heap: driven.heap,
+    quality: deps.parseQuality(driven.quality),
+    burst: driven.burst,
+    staleAfterClear: driven.staleAfterClear,
+  };
+  const summary = {
+    actions: driven.latencies.length,
+    p95LatencyMs: Math.round(deps.percentile(driven.latencies, 95) ?? -1),
+    maxLatencyMs: Math.round(Math.max(...driven.latencies, 0)),
+    rss: driven.rss,
+    heap: driven.heap,
+    quality: measure.quality,
+    burst: driven.burst,
+    frames: driven.frames,
+    load: driven.loaded,
+  };
+  const end = {
+    ports: await closedPorts(ports, deps.portClosed),
+    processes: await deps.processesUnder(dir),
+  };
+  const problems = deps.evaluateStress(measure);
+  if (Object.values(end.ports).includes(false) || end.processes.length)
+    problems.push(`after Stop the launch left ${JSON.stringify(end)}`);
+  if (problems.length) {
+    const error = new Error(problems.join("; "));
+    error.measure = summary;
+    throw error;
+  }
+  return {
+    fixture: name,
+    startedAt: run.startedAt,
+    endedAt: run.endedAt,
+    dirs: run.dirs,
+    survivors: run.survivors,
+    ...summary,
+    end,
+  };
+}
+
+/** Runs a lane; a measured breach is rerun once and both results kept. */
+export async function rerunOnce(lane) {
+  try {
+    return await lane();
+  } catch (first) {
+    if (!first.measure) throw first;
+    try {
+      return {
+        ...(await lane()),
+        outlier: { problems: first.message, measure: first.measure },
+      };
+    } catch (second) {
+      second.message = `${second.message} (first run: ${first.message})`;
+      second.measure = { first: first.measure, second: second.measure };
+      throw second;
+    }
+  }
 }
 
 /** A loopback TCP canary: records every connection and answers nothing. */
@@ -380,6 +620,44 @@ export async function egressFixture(name, deps) {
   }
 }
 
+/**
+ * The normal-cleanup summary (process/<product>-normal.json) from the trusted
+ * lanes: for each fixture, the ports and processes after the window closed
+ * and after Stop, and any editor survivors.
+ */
+export function normalCleanup(outcomes) {
+  const fixtures = outcomes.map(({ name, run, error }) =>
+    error
+      ? { lane: name, error }
+      : {
+          lane: name,
+          afterClose: run.afterClose,
+          end: run.end,
+          editorSurvivors: run.survivors,
+        },
+  );
+  const clean = (state) =>
+    state &&
+    !Object.values(state.ports).includes(false) &&
+    state.processes.length === 0;
+  const pass =
+    outcomes.length > 0 &&
+    fixtures.every(
+      (fixture) =>
+        !fixture.error &&
+        clean(fixture.afterClose) &&
+        clean(fixture.end) &&
+        fixture.editorSurvivors.length === 0,
+    );
+  const runs = outcomes.filter(({ run }) => run).map(({ run }) => run);
+  return {
+    result: pass ? "pass" : "fail",
+    startedAt: runs[0]?.startedAt,
+    endedAt: runs.at(-1)?.endedAt,
+    detail: { fixtures },
+  };
+}
+
 /** Writes one lane's record; returns its path. */
 export async function writeEvidence(
   root,
@@ -469,14 +747,23 @@ async function main() {
     }
   };
   const record = async (context, name, started, run, detail, result) => {
-    const identity = { product, ...editor, ...(runtime ?? {}) };
+    // The web lane runs the VS Code web build of the qualified commit in
+    // Playwright's Chromium, not the desktop editor under test.
+    const identity =
+      context === "web"
+        ? {
+            product: "vscode-web",
+            version: editor.version,
+            commit: web.WEB_COMMIT,
+          }
+        : { product, ...editor, ...(runtime ?? {}) };
     const evidence = host.hostEvidence({
       candidateSha256,
       provenance,
       sourceCommit,
       command:
-        context === "egress"
-          ? ["npm", "run", "test:egress", "--", "--product", product]
+        context in LANE_SCRIPTS
+          ? ["npm", "run", LANE_SCRIPTS[context], "--", "--product", product]
           : [
               "npm",
               "run",
@@ -488,7 +775,12 @@ async function main() {
             ],
       result,
       identity,
-      context: context === "egress" ? "trusted" : context,
+      context:
+        context === "web"
+          ? "web"
+          : context in LANE_SCRIPTS
+            ? "trusted"
+            : context,
       startedAt: run?.startedAt ?? started,
       endedAt: run?.endedAt ?? new Date().toISOString(),
       detail: { editor, runtime, ...detail },
@@ -508,16 +800,51 @@ async function main() {
             evidence,
             "network",
           )
-        : await writeEvidence(root, product, name, evidence);
+        : context === "crash"
+          ? await writeEvidence(
+              root,
+              null,
+              `${product}-${name}`,
+              evidence,
+              "process",
+            )
+          : context === "stress"
+            ? await writeEvidence(root, null, product, evidence, "stress")
+            : context === "web"
+              ? await writeEvidence(root, "web", "web", evidence)
+              : await writeEvidence(root, product, name, evidence);
     console.log(`${result.toUpperCase()} ${context} ${name}: ${path}`);
   };
+  const network = await import("./audit-network.mjs");
+  const stress = await import("./stress-vsix.mjs");
+  const web = await import("./web-vsix.mjs");
   let failed = false;
   for (const context of contexts) {
     const deps = {
       hostRun: hostRun(context),
       scratch: (name) =>
         resolve(root, ".tmp/release/d04/profiles", product, name),
-      driveRefusal: attachAnd((page) => drive.driveRefusal(page)),
+      // The extension host is named and the invocations bracketed, for the
+      // file trace.
+      driveRefusal: (session) =>
+        attachAnd(async (page) => {
+          // The extension host opens its log shortly after the window.
+          const extensionHost = await drive.until(
+            async () =>
+              (await host.extensionHost(await session.owned())) ?? undefined,
+            { timeoutMs: 30_000, what: "the extension host" },
+          );
+          const start = Date.now() / 1000;
+          const result = await drive.driveRefusal(page);
+          return {
+            ...result,
+            bracket: [start, Date.now() / 1000],
+            extensionHost,
+          };
+        })(session),
+      classifyFiles: network.classifyFiles,
+      parseFileTrace: network.parseFileTrace,
+      productActivated: host.productActivated,
     };
     const fixtureDeps = {
       restoreFixture: (fixture) =>
@@ -533,7 +860,6 @@ async function main() {
       processesUnder: host.processesUnder,
       httpStatus: (port) => httpStatus(port),
     };
-    const network = await import("./audit-network.mjs");
     const egressDeps = {
       ...deps,
       ...fixtureDeps,
@@ -562,51 +888,199 @@ async function main() {
           }
         })(session),
     };
+    const crashDeps = {
+      ...deps,
+      ...fixtureDeps,
+      processRecord: host.processRecord,
+      revalidatedCleanup: host.revalidatedCleanup,
+      fixturesRoot: resolve(root, FIXTURES),
+      driveCrash: (session, fixture) =>
+        attachAnd(async (page) => {
+          await drive.selectProject(page, fixture.label);
+          await drive.launchSelected(page, fixture);
+          const snapshot = await host.procSnapshot();
+          const { extensionHosts, application } = network.rolesFrom(snapshot);
+          const owned = await session.owned();
+          const extensionHost =
+            extensionHosts.find((pid) => owned.includes(pid)) ?? null;
+          const records = (
+            await Promise.all(application.map((pid) => host.processRecord(pid)))
+          ).filter(Boolean);
+          if (extensionHost === null) return { records, extensionHost };
+          process.kill(extensionHost, "SIGKILL");
+          await drive.until(
+            async () => (await drive.statusText(page)) !== "Setu: Live",
+            {
+              timeoutMs: 30_000,
+              what: "the session to end with its extension host",
+            },
+          );
+          await new Promise((resolveWait) => setTimeout(resolveWait, 5000));
+          const under = await host.processesUnder(fixture.expected.directory);
+          return {
+            records,
+            extensionHost,
+            afterCrash: {
+              status: await drive.statusText(page),
+              notifications: await drive.notifications(page),
+              processesUnder: (
+                await Promise.all(under.map((pid) => host.processRecord(pid)))
+              )
+                .filter(Boolean)
+                .map(({ pid, cmdline }) => ({
+                  pid,
+                  command: cmdline.slice(0, 120),
+                })),
+            },
+          };
+        })(session),
+      driveReopen: (session) =>
+        attachAnd((page) => drive.nothingRestored(page))(session),
+    };
+    const stressDeps = {
+      ...deps,
+      ...fixtureDeps,
+      parseQuality: stress.parseQuality,
+      percentile: stress.percentile,
+      evaluateStress: stress.evaluateStress,
+      driveStress: (session, fixture, { http, appPort, inspectPort }) =>
+        attachAnd(async (page) => {
+          await drive.selectProject(page, fixture.label);
+          await drive.launchSelected(page, fixture);
+          const extensionHost = await drive.until(
+            async () =>
+              (await host.extensionHost(await session.owned())) ?? undefined,
+            { timeoutMs: 30_000, what: "the extension host" },
+          );
+          const heap = await stress.heapProbe(inspectPort);
+          const rss = stress.sampler(() => stress.rssBytes(extensionHost.pid));
+          const heapSamples = stress.sampler(() => heap.sample());
+          const windows = {};
+          const wait = (ms) =>
+            new Promise((resolveWait) => setTimeout(resolveWait, ms));
+          try {
+            const result = await drive.stressWorkflow(page, {
+              http,
+              // 50,000 requests over about the action phase (1,000 paced
+              // actions), so the host receives and evicts.
+              loadRun: () => stress.load(appPort, { ratePerSecond: 400 }),
+              hooks: {
+                baseline: async () => {
+                  const from = Date.now();
+                  await wait(5000);
+                  windows.baseline = [from, Date.now()];
+                },
+                settle: async () => {
+                  await wait(30_000);
+                  windows.settled = [Date.now() - 5000, Date.now()];
+                },
+              },
+            });
+            const mean = (samples, window) =>
+              stress.meanBetween(samples.values, ...window);
+            return {
+              ...result,
+              rss: {
+                baseline: mean(rss, windows.baseline),
+                settled: mean(rss, windows.settled),
+                samples: rss.values.length,
+              },
+              heap: {
+                baseline: mean(heapSamples, windows.baseline),
+                settled: mean(heapSamples, windows.settled),
+                samples: heapSamples.values.length,
+              },
+            };
+          } finally {
+            rss.stop();
+            heapSamples.stop();
+            heap.close();
+          }
+        })(session),
+    };
+    const webLaneRun = async () => {
+      process.env.PLAYWRIGHT_BROWSERS_PATH ??= resolve(
+        root,
+        ".tmp/ms-playwright",
+      );
+      return web.webLane({
+        scratch: deps.scratch,
+        entries: await readEntries(await readFile(vsix)),
+        source: resolve(root, FIXTURES, "d04-deno"),
+        dataDir: resolve(root, ".tmp/vscode-test-web"),
+        freePort: () => freePort(),
+        startServer: (options) => web.startServer(options),
+        launchBrowser: () => chromium.launch({ headless: true }),
+        settle: () =>
+          new Promise((resolveWait) => setTimeout(resolveWait, 6000)),
+        driveRefusal: (page) => drive.driveRefusal(page),
+      });
+    };
     const lanes =
-      context === "egress"
-        ? ["d04-deno", "d04-node"].map((name) => [
-            `egress-${name}`,
-            () => egressFixture(name, egressDeps),
-          ])
-        : context === "trusted"
-          ? TRUSTED_FIXTURES.map((name) => [
-              `trusted-${name}`,
-              () =>
-                trustedFixture(name, {
-                  ...deps,
-                  ...fixtureDeps,
-                  driveFirst: (session, fixture, http) =>
-                    attachAnd(async (page) => {
-                      await drive.selectProject(page, fixture.label);
-                      const scope = await drive.launchSelected(page, fixture);
-                      return {
-                        scope,
-                        workflow: await drive.inspectWorkflow(page, http),
-                      };
-                    })(session),
-                  driveRestart: (session, fixture, http) =>
-                    attachAnd((page) =>
-                      drive.restartWorkflow(page, fixture, http),
-                    )(session),
-                }),
-            ])
-          : [
+      context === "web"
+        ? [["web", webLaneRun]]
+        : context === "stress"
+          ? [
               [
-                context,
-                () =>
-                  context === "restricted"
-                    ? restrictedLane(deps)
-                    : virtualLane(deps),
+                "stress-d04-deno",
+                () => rerunOnce(() => stressFixture("d04-deno", stressDeps)),
               ],
-            ];
+            ]
+          : context === "crash"
+            ? ["d04-deno-ws", "d04-node-ws"].map((name) => [
+                `crash-${name}`,
+                () => crashFixture(name, crashDeps),
+              ])
+            : context === "egress"
+              ? ["d04-deno", "d04-node"].map((name) => [
+                  `egress-${name}`,
+                  () => egressFixture(name, egressDeps),
+                ])
+              : context === "trusted"
+                ? TRUSTED_FIXTURES.map((name) => [
+                    `trusted-${name}`,
+                    () =>
+                      trustedFixture(name, {
+                        ...deps,
+                        ...fixtureDeps,
+                        driveFirst: (session, fixture, http) =>
+                          attachAnd(async (page) => {
+                            await drive.selectProject(page, fixture.label);
+                            const scope = await drive.launchSelected(
+                              page,
+                              fixture,
+                            );
+                            return {
+                              scope,
+                              workflow: await drive.inspectWorkflow(page, http),
+                            };
+                          })(session),
+                        driveRestart: (session, fixture, http) =>
+                          attachAnd((page) =>
+                            drive.restartWorkflow(page, fixture, http),
+                          )(session),
+                      }),
+                  ])
+                : [
+                    [
+                      context,
+                      () =>
+                        context === "restricted"
+                          ? restrictedLane(deps)
+                          : virtualLane(deps),
+                    ],
+                  ];
+    const outcomes = [];
     for (const [name, lane] of lanes) {
       const started = new Date().toISOString();
       try {
         const run = await lane();
         const { dirs, ...detail } = run;
         await record(context, name, started, run, detail, "pass");
+        outcomes.push({ name, run });
         if (dirs) await rm(dirs.scratch, { recursive: true, force: true });
       } catch (error) {
+        outcomes.push({ name, error: error.message });
         failed = true;
         await record(
           context,
@@ -615,11 +1089,40 @@ async function main() {
           null,
           {
             error: error.message,
+            measure: error.measure ?? null,
             editorLog: error.editorLog?.slice(-4000) ?? null,
           },
           "fail",
         );
       }
+    }
+    if (context === "trusted") {
+      const normal = normalCleanup(outcomes);
+      const evidence = host.hostEvidence({
+        candidateSha256,
+        provenance,
+        sourceCommit,
+        command: [
+          "npm",
+          "run",
+          "test:host:vsix",
+          "--",
+          "--product",
+          product,
+          "--trusted",
+        ],
+        result: normal.result,
+        identity: { product, ...editor, ...(runtime ?? {}) },
+        context: "trusted",
+        startedAt: normal.startedAt ?? new Date().toISOString(),
+        endedAt: normal.endedAt ?? new Date().toISOString(),
+        detail: normal.detail,
+        cleanup: normal.result === "pass" ? "complete" : "survivors-recorded",
+        validate: validateEvidence,
+      });
+      console.log(
+        `${normal.result.toUpperCase()} process normal: ${await writeEvidence(root, null, `${product}-normal`, evidence, "process")}`,
+      );
     }
   }
   if (failed) process.exitCode = 1;

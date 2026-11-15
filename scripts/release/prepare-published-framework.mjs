@@ -465,13 +465,14 @@ export async function applyOverlay(root, fixtures) {
       "test/fixtures/release/hostile-labels.json",
       "src/controllers/hostile-labels.json",
     ],
+    ["test/fixtures/release/plugins-overlay.ts", "src/plugins/index.ts"],
   ];
   const written = [];
   for (const target of OVERLAY_TARGETS)
     for (const [from, to] of sources) {
       const path = join(fixtures, target, to);
       if (to.endsWith("index.ts") && !(await exists(path)))
-        throw new Error(`${target} has no controllers seam to overlay`);
+        throw new Error(`${target} has no ${to} seam to overlay`);
       const data = await readFile(join(root, from));
       await writeFile(path, data);
       written.push({ path: relative(fixtures, path), sha256: sha256(data) });

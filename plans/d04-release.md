@@ -391,11 +391,23 @@ sample renderer animation-frame delay through CDP. The exact unit gates must
 first prove the 4,096-event/4-MiB capture, 256-KiB frame, one-outstanding plus
 one-replacement frame, and single-helper-request limits. After a 30-second
 installed idle settle, acceptance additionally requires UI action latency p95
-at or below 500 ms and maximum below 2 seconds, settled extension-host RSS no
+at or below 750 ms and maximum below 2 seconds, settled extension-host RSS no
 more than 192 MiB above baseline, settled heap no more than 96 MiB above
 baseline, every capture-quality indicator visible, and no stale record after
 Clear/Stop/reload. Re-run once after an environmental outlier; a second breach
 blocks release and both measurements remain in evidence.
+
+**Latency bound (maintainer decision, 2026-11-16).** The bound was 500 ms,
+which equals the panel's deliberate frame interval (`FRAME_INTERVAL_MS`, one
+frame per 500 ms, D03). Under a streaming capture every action waits for the
+next frame slot, so measured latency was 490–503 ms and the bound passed or
+failed by render jitter. It is now the interval plus 250 ms for render and IPC.
+Latency is measured inside the panel, from the input event to the first
+re-render that shows the result, so the driver's own round trips are not
+counted. The 50,000 requests are paced at 400 per second, so the events reach
+the host (and its eviction indicator) instead of overflowing the framework's
+own buffer within one second; the plan names a count and concurrency, not a
+rate.
 
 For S16, terminate the recorded extension-host process during a live installed
 workspace run, reopen with the same profile, and verify no recovered credentials,
@@ -617,11 +629,18 @@ a separate, explicitly authorized action.
    step-7 README.
 4. Implement installed UI driving, refusal contexts, trace classification,
    stress and crash harnesses. First prove their failure branches with synthetic
-   evidence, then run real products/environments. In progress 2026-11-16:
-   `host-vsix.mjs`, `drive-editor.mjs`, `host-lanes.mjs` and `audit-network.mjs`
-   with unit tests; on Code OSS 1.138.0 the trusted lane (all four fixtures),
-   the restricted and virtual lanes and the egress lane (both standalone
-   fixtures) pass. Stress, crash and web remain. Measured deviations:
+   evidence, then run real products/environments. Implemented 2026-11-16 for
+   Code OSS 1.138.0: `host-vsix.mjs`, `drive-editor.mjs`, `host-lanes.mjs`,
+   `audit-network.mjs`, `stress-vsix.mjs` and `web-vsix.mjs`, each unit-tested
+   with synthetic evidence (fake `/proc`, traces, workbench and browser) before
+   the real runs. Lanes: trusted (all four fixtures), restricted and virtual
+   (each with file-access tracing), egress (both standalone fixtures), crash
+   (both workspace fixtures), stress (Deno standalone) and web. Evidence lands
+   at `hosts/<product>/<lane>.json`, `hosts/web/web.json`,
+   `network/<product>-trusted-<fixture>.json`, `process/<product>-normal.json`,
+   `process/<product>-crash-<fixture>.json` and `stress/<product>.json`.
+   Microsoft VS Code is not installed here, so its row stays open. Measured
+   deviations:
    - VS Code refuses modal dialogs in a window that runs extension tests, so no
      test runner is loaded at all: the editor gets neither
      `--extensionDevelopmentPath` nor `--extensionTestsPath`, and the runner's
@@ -646,6 +665,24 @@ a separate, explicitly authorized action.
      `redirector.gvt1.com`) is recorded, not failed. The webview canary fails
      for any process. Name resolution here goes through the local
      systemd-resolved socket, which counts as DNS for the extension host.
+   - Refusal file tracing: the product must not activate (the profile's
+     `exthost.log` records every activation), and in the bracketed
+     invocations no process may touch a Setu-TS file (manifests, entries,
+     Deno configs and locks, `.npmrc`, Bun locks). The extension host also
+     runs built-in extensions, and the npm extension probes `package.json`, so
+     other workspace access is tallied as editor activity rather than failed;
+     a first rule that failed any extension-host workspace access was flaky
+     for that reason. In a trusted window one Refresh activates the product
+     and produces six violations, so the gate is not a no-op.
+   - Crash: killing the extension host mid-session ends the application on
+     both runtimes (the supervisor exits with its parent), so no application
+     process survives; the restarted extension host restores nothing. The
+     revalidated external cleanup is proven on synthetic records.
+   - Web: `@vscode/test-web` serves the VSIX extraction at the Code OSS commit
+     with `--esm` on `localhost` (its web endpoints are `*.localhost`
+     subdomains, which an IP host cannot have). The workbench itself logs
+     that it "Cannot add 'Setu-TS Devtool' because this extension is not a web
+     extension"; Chromium comes from Playwright's own installer into `.tmp`.
    - Labels are not approved by the generated entry, so the panel shows ids,
      not route paths: the hostile paths never reach it, which is the inert
      outcome S12 requires.

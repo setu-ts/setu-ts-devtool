@@ -718,3 +718,135 @@ export async function procSnapshot(proc = "/proc") {
   }
   return out;
 }
+
+/**
+ * The extension host among the editor's processes: the one holding its own
+ * exthost.log open. Returns its pid and thread ids.
+ */
+export async function extensionHost(pids, proc = "/proc") {
+  const { readlink } = await import("node:fs/promises");
+  for (const pid of pids) {
+    for (const fd of await readdir(join(proc, String(pid), "fd")).catch(
+      () => [],
+    )) {
+      const target = await readlink(join(proc, String(pid), "fd", fd)).catch(
+        () => "",
+      );
+      if (target.endsWith("/exthost/exthost.log"))
+        return {
+          pid,
+          tids: (
+            await readdir(join(proc, String(pid), "task")).catch(() => [])
+          ).map(Number),
+        };
+    }
+  }
+  return null;
+}
+
+/**
+ * A process's identity for revalidation before any external signal: start
+ * time and process group from stat, its command title and working directory.
+ * Null when it no longer exists.
+ */
+export async function processRecord(pid, proc = "/proc") {
+  const stat = await readFile(join(proc, String(pid), "stat"), "utf8").catch(
+    () => null,
+  );
+  if (stat === null) return null;
+  const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  const cmdline = (
+    await readFile(join(proc, String(pid), "cmdline")).catch(() =>
+      Buffer.alloc(0),
+    )
+  )
+    .toString("utf8")
+    .replace(/\0/g, " ")
+    .trim();
+  const cwd = await realpath(join(proc, String(pid), "cwd")).catch(() => null);
+  return {
+    pid,
+    ppid: Number(fields[1]),
+    pgid: Number(fields[2]),
+    startTime: fields[19],
+    cmdline,
+    cwd,
+  };
+}
+
+/**
+ * External cleanup after a crash: signals only recorded process groups whose
+ * members still match their record and run under `root`. Any mismatch stops
+ * cleanup for manual inspection. Returns what it signalled.
+ */
+export async function revalidatedCleanup(
+  records,
+  root,
+  { read = processRecord, kill = process.kill, graceMs = 3000 } = {},
+) {
+  const live = [];
+  for (const record of records) {
+    const now = await read(record.pid);
+    if (now === null) continue;
+    if (
+      now.startTime !== record.startTime ||
+      now.pgid !== record.pgid ||
+      now.cmdline !== record.cmdline ||
+      now.cwd === null ||
+      !(now.cwd === root || now.cwd.startsWith(root + sep))
+    )
+      throw new Error(
+        `Process ${record.pid} no longer matches its record; stopping cleanup for manual inspection`,
+      );
+    live.push(now);
+  }
+  const groups = [...new Set(live.map((record) => record.pgid))];
+  for (const group of groups)
+    try {
+      kill(-group, "SIGTERM");
+    } catch {
+      /* already gone */
+    }
+  const started = Date.now();
+  let left = live;
+  while (left.length && Date.now() - started < graceMs) {
+    await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+    left = (
+      await Promise.all(
+        live.map(async (record) =>
+          (await read(record.pid))?.startTime === record.startTime
+            ? record
+            : null,
+        ),
+      )
+    ).filter(Boolean);
+  }
+  for (const group of [...new Set(left.map((record) => record.pgid))])
+    try {
+      kill(-group, "SIGKILL");
+    } catch {
+      /* already gone */
+    }
+  return { groups, killed: left.map((record) => record.pid) };
+}
+
+/**
+ * Whether the product activated in a run: the editor records every activation
+ * in the profile's extension-host log.
+ */
+export async function productActivated(userDir) {
+  const logs = join(userDir, "logs");
+  for (const session of await readdir(logs).catch(() => []))
+    for (const window of await readdir(join(logs, session)).catch(() => [])) {
+      const text = await readFile(
+        join(logs, session, window, "exthost", "exthost.log"),
+        "utf8",
+      ).catch(() => "");
+      if (
+        text.includes(`_doActivateExtension ${ID},`) ||
+        text.includes(`_doActivateExtension ${ID} `)
+      )
+        return true;
+    }
+  return false;
+}
