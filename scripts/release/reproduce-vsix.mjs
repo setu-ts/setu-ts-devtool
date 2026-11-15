@@ -58,7 +58,11 @@ export async function extract(root, dir, run = spawnSync) {
   step(
     "tar",
     ["-xf", "-", "-C", dir],
-    { input: archive.stdout, encoding: "buffer" },
+    {
+      input: archive.stdout,
+      encoding: "buffer",
+      stdio: ["pipe", "pipe", "pipe"],
+    },
     run,
   );
 }
