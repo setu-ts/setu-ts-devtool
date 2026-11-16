@@ -708,7 +708,16 @@ a separate, explicitly authorized action.
    The reviewer re-runs the audit and one installed workflow and validates the
    full S01–S18 ledger.
 7. Update user documentation only to the support claims the evidence proves.
-   Publication remains a separate explicitly authorized action.
+   Publication remains a separate explicitly authorized action. Done ahead of
+   step 6, 2026-11-16 (maintainer's order, so the review covers the archive
+   that ships): `README.md` is now the installed-VSIX page described in
+   "Preview documentation and known limitations", and the developer notes moved
+   to `docs/development.md`. The audit passes for the first time; the
+   candidate is `2a4d9b6f1f457a16d944f3636c7e7dc5d54865072d780deeb0caa924c3c38e89`.
+   Its supported-editor row names Visual Studio Code 1.138.0 as well as Code -
+   OSS 1.138.0: that is the release claim, and the release stays blocked until
+   the Microsoft VS Code lanes pass; if they cannot, the README changes, and
+   with it the candidate.
 
 D04 is complete only when the exact release set resolves from npm; both clean
 builds match; package audit passes; identified Linux VS Code and Code OSS
