@@ -92,3 +92,90 @@ did not run the VS Code host tests, and could not re-verify the unmodified
 published Deno workspace because port 3000 was held by an unrelated local
 application. It did not check Deno's `.env` loading inside the launched
 application itself; that behaviour was measured separately.
+
+## Candidate `2a4d9b6f` — 2026-11-16
+
+Reviewer: a separate review agent, not the author of the change. It modified no
+tracked file and made no commit, push or external action.
+
+### Decision
+
+**Approve with findings, for Code - OSS 1.138.0 only.** No credential,
+transport, trust-gate, persistence or egress defect in the candidate
+(`2a4d9b6f1f457a16d944f3636c7e7dc5d54865072d780deeb0caa924c3c38e89`): its
+manifest, bundles and the four `src` changes. The findings are in the
+qualification harness and the evidence gate. Two of them (F1, F2) block closing
+the Microsoft VS Code rows; D04 stays not releasable.
+
+### Revision audited
+
+`feat/d04-preview` at `c1f9305`; candidate rebuilt by the author from `463db11`
+(identical archive).
+
+### Evidence the reviewer re-ran
+
+- `sha256sum` of the candidate matched the record and the `.sha256` file; the
+  audit passed again; the archive was inspected directly (nine entries,
+  manifest-only `package.json`, notices with registry URL and integrity,
+  imports only `vscode` and `node:`, no `eval`, no persistence API).
+- `node scripts/release/host-lanes.mjs --product code-oss --trusted --restricted`:
+  six PASS lines, records at `c1f9305` with the candidate hash.
+- `npm run check:d04-evidence`: 15 pass, 0 fail, 9 open (all Microsoft VS
+  Code). `npm run test:release-unit` 152/152 and `npm run test:coverage`
+  107/107, every file at or above 90%.
+
+### Findings
+
+- **F1 (blocking for the VS Code rows): product identity is not checked.**
+  `--product` names only the output; the running editor's `product.nameLong` is
+  never compared with it, and `buildKey` is unused. Microsoft VS Code's binary
+  is not an `…/electron*/electron` path, so editor-process ownership, the
+  survivor gate and runtime identity would silently weaken on it.
+- **F2 (blocking for the VS Code rows): the checker ignores a row's product
+  and context.** Code - OSS records copied to the VS Code paths made the
+  checker report releasable. It also trusts the `.sha256` file instead of
+  hashing the archive.
+- **F3 (medium, S08): one proxy-canary connection per egress run is not
+  attributed** by the trace, and threads that exit before the first `/proc`
+  snapshot default to "editor".
+- **F4 (medium, S11/S15/S16): the "nothing restored" checks run before the
+  product activates** (status `null`), and reject only the exact text
+  "Setu: Live".
+- **F5 (medium, S18/S14): the stress gate does not require every quality
+  indicator**; collector drops and node and edge clipping were zero.
+- **F6 (low/medium, S12): the installed hostile-label exercise is a no-op**:
+  unapproved labels never reach the renderer.
+- **F7 (low, S09): the ledger claims installed failure wording no record
+  shows.**
+- **F8 (low, S03): no installed lane checks that selection starts nothing.**
+- **F9 (low, documentation): the framework-contract link is pinned at
+  `d7a04734` (v0.10.0), whose document predates Node support**; fixing it
+  changes the bundle.
+- **F10 (low, process ownership):** `stopOwned` signals remembered PIDs
+  without rechecking start time; `revalidatedCleanup` lacks a `pgid <= 1` and
+  own-group guard; normal cleanup counts processes by working directory only;
+  the CDP port is not checked free.
+- **F11 (informational):** lane wiring is excluded from coverage; `bounds` is
+  empty in every record; refusal records come from a source-built checker; the
+  validation record says 131 reproducibility files where the record says 132;
+  the README's remote list lacks the "unit-tested only" note for WSL,
+  containers and Codespaces; evidence holds absolute paths and must be
+  sanitized before any upload.
+
+The documented deviations were judged justified (no test runner,
+restricted copy outside trusted folders, 750 ms bound) or acceptable once F1,
+F3 and F4 are fixed (close and restart, proxy attribution, refusal file rule).
+
+### S01–S18 dispositions (Code - OSS)
+
+Closed: S01–S07, S10, S11, S13–S16. Insufficient: S08 (F3), S09 (F7), S12 (F6),
+S18 (F5). Open: S17 (Microsoft VS Code, after F1 and F2). Every row the plan
+requires on both products stays open for Microsoft VS Code.
+
+### Limits
+
+Only the trusted and restricted lanes were re-run; virtual, web, egress, crash
+and stress were judged from their records and the code; reproducibility and
+published preparation were not re-run; F1's effect on Microsoft VS Code is from
+reading the code. Evidence records are unsigned JSON whose integrity depends on
+whoever runs the harness.
