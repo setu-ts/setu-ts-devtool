@@ -378,13 +378,13 @@ test("the workflow fails on a missing capture, empty graph or restored records",
 test("the restart workflow: nothing restored, explicit relaunch, Stop from the panel", async () => {
   const { ui, http } = product({ captureReady: true });
   const evidence = await restartWorkflow(ui, fixture, http);
-  assert.equal(evidence.statusAtStart, "Setu: Idle");
+  assert.deepEqual(evidence.atStart, { status: "Setu: Idle" });
   assert.ok(evidence.relaunched >= 2);
   assert.equal(evidence.statusAfterStop, "Setu: Idle");
   const live = product({ status: "Setu: Live" });
   await assert.rejects(
     restartWorkflow(live.ui, fixture, live.http),
-    /session was restored/,
+    /not Idle: restored or reattached/,
   );
   const restored = product();
   restored.ui.panel = new FakePanel();
@@ -551,7 +551,12 @@ test("the burst is refused when the host keeps an early value, and recovers", as
 test("the stress workflow runs load and actions, the burst, Clears and reopens", async () => {
   globalThis.requestAnimationFrame ??= (callback) =>
     setTimeout(() => callback(performance.now()), 2);
-  const { ui, capture, http } = product({ status: "Setu: Live" });
+  // A full first page of nodes, as the unfiltered panel shows after the load.
+  const page = Array.from({ length: 100 }, (_, i) => `route r${i} — GET`);
+  const { ui, capture, http } = product({
+    status: "Setu: Live",
+    panel: { nodes: page },
+  });
   capture.evaluateResult = (arg) =>
     typeof arg === "number"
       ? (capture.filter = "zz-no-match")
@@ -582,7 +587,7 @@ test("the stress workflow runs load and actions, the burst, Clears and reopens",
   );
   assert.equal(ui.status, "Setu: Idle");
   // Records reappearing in a reopened panel are reported.
-  const stale = product({ status: "Setu: Live" });
+  const stale = product({ status: "Setu: Live", panel: { nodes: page } });
   stale.capture.evaluateResult = (arg) =>
     typeof arg === "number"
       ? (stale.capture.filter = "zz-no-match")
@@ -603,4 +608,102 @@ test("the stress workflow runs load and actions, the burst, Clears and reopens",
     reopens: 2,
   });
   assert.equal(staleResult.staleAfterClear, true);
+});
+
+import {
+  hostileLabels,
+  occupiedLaunch,
+} from "../../scripts/release/drive-editor.mjs";
+
+test("an occupied diagnostics port fails the launch with a Setu-TS message", async () => {
+  const options = { captureReady: true };
+  const { ui, http } = product(options);
+  const events = [];
+  const occupy = async () => {
+    events.push("occupy");
+    options.launchedStatus = "Setu: Failed";
+    ui.notifications = ["Setu-TS could not start the application."];
+    return async () => {
+      events.push("release");
+      delete options.launchedStatus;
+      ui.notifications = [];
+    };
+  };
+  const evidence = await restartWorkflow(ui, fixture, http, occupy);
+  assert.deepEqual(evidence.occupiedPort, {
+    status: "Setu: Failed",
+    messages: ["Setu-TS could not start the application."],
+  });
+  assert.deepEqual(events, ["occupy", "release"]);
+  assert.equal(evidence.statusAfterStop, "Setu: Idle");
+  // The port is released even when the launch cannot be attempted.
+  const bare = product({ commands: { [TITLES.launch]: undefined } });
+  delete bare.ui.commands[TITLES.launch];
+  events.length = 0;
+  await assert.rejects(
+    occupiedLaunch(bare.ui, fixture, occupy),
+    /no Launch command/,
+  );
+  assert.deepEqual(events, ["occupy", "release"]);
+});
+
+test("approved hostile labels show as text and nothing they spell takes effect", async () => {
+  const labels = ["<img src=x onerror=1>", "${globalThis.__setuHostile=1}"];
+  const state = {
+    nodes: labels.map((label) => `route /labels/${label} — GET`),
+  };
+  const clean = { hostile: null, images: 0, injected: 0 };
+  const frame = (probe) => new FakePanel({ evaluate: () => probe });
+  assert.deepEqual(await hostileLabels(frame(clean), state, labels), {
+    shown: 2,
+    ...clean,
+  });
+  await assert.rejects(
+    hostileLabels(frame(clean), { nodes: [] }, labels),
+    /does not show 2 approved hostile labels as text/,
+  );
+  for (const probe of [
+    { ...clean, hostile: 1 },
+    { ...clean, images: 1 },
+    { ...clean, injected: 1 },
+  ])
+    await assert.rejects(
+      hostileLabels(frame(probe), state, labels),
+      /A hostile label took effect/,
+    );
+  // The in-page probe itself, run against a minimal document.
+  const realDocument = globalThis.document;
+  globalThis.document = {
+    images: [],
+    scripts: [{ textContent: "__setuHostile = 1" }, { textContent: "" }],
+  };
+  try {
+    await assert.rejects(
+      hostileLabels(new FakePanel(), state, labels),
+      /"injected":1/,
+    );
+  } finally {
+    globalThis.document = realDocument;
+  }
+});
+
+test("a failed stress run stops its frame probe", async () => {
+  globalThis.requestAnimationFrame ??= (callback) =>
+    setTimeout(() => callback(performance.now()), 2);
+  // One node: the unfiltered first page never fills, so the run fails.
+  const { ui, capture, http } = product({ status: "Setu: Live" });
+  capture.evaluateResult = () => ({ kind: "filter", ms: 1 });
+  await assert.rejects(
+    stressWorkflow(ui, {
+      http,
+      loadRun: async () => ({}),
+      hooks: { baseline: async () => {}, settle: async () => {} },
+      actions: 1,
+      paceMs: 1,
+      clears: 0,
+      reopens: 0,
+    }),
+    /the unfiltered panel after the load/,
+  );
+  assert.equal(globalThis.__setuFrames, null);
 });

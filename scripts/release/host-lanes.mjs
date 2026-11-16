@@ -115,13 +115,25 @@ export async function trustedFixture(name, deps) {
       throw new Error(`${label}: the launch left ${JSON.stringify(state)}`);
     return state;
   };
+  const checks = { idle: (label) => settle(label) };
   const first = await deps.hostRun({
     workspace: dir,
     scratch: deps.scratch(`trusted-${name}`),
     extraEnv: { PORT: String(appPort) },
-    drive: (session) => deps.driveFirst(session, fixture, http),
+    drive: (session) => deps.driveFirst(session, fixture, http, checks),
   });
   const afterClose = await settle("after the window closed");
+  // The recorded application processes, not only the fixture's directory
+  // (review F10).
+  const recorded = first.driven.applicationRecords ?? [];
+  if (recorded.length === 0)
+    throw new Error("No application process was recorded while Live");
+  const lingering = await deps.stillRunning(recorded);
+  if (lingering.length)
+    throw new Error(
+      `Recorded application processes ${lingering.join(", ")} outlived the window`,
+    );
+  afterClose.recordedGone = recorded.length;
   const second = await deps.hostRun({
     workspace: dir,
     reuse: first.dirs,
@@ -192,12 +204,16 @@ export async function restrictedLane(deps) {
       workspace,
       run.dirs.user,
     );
+    const control = deps.controlRun
+      ? await refusalControl(deps, outside, workspace)
+      : null;
     return {
       ...run,
       detail: {
         workspace: "temporary copy outside trusted folders",
         ...run.driven,
         files,
+        control,
       },
     };
   } finally {
@@ -229,6 +245,35 @@ export async function virtualLane(deps) {
     run.dirs.user,
   );
   return { ...run, detail: { ...run.driven, files } };
+}
+
+/**
+ * The refusal gate's negative control: the same copy in a trusted window,
+ * where one Refresh must activate the product and trip the file rule. A gate
+ * that cannot fail here proves nothing in Restricted Mode.
+ */
+export async function refusalControl(deps, outside, workspace) {
+  const trace = join(outside, "control.trace");
+  const run = await deps.controlRun({
+    workspace,
+    scratch: deps.scratch("restricted-control"),
+    drive: deps.driveControl,
+    wrap: fileTracing(trace),
+  });
+  const activated = await deps.productActivated(run.dirs.user);
+  const result = deps.classifyFiles(
+    deps.parseFileTrace(await readFile(trace, "utf8")),
+    {
+      bracket: run.driven.bracket,
+      workspace,
+      roles: new Map(
+        run.driven.extensionHost.tids.map((tid) => [tid, "extension-host"]),
+      ),
+    },
+  );
+  if (!activated || result.violations.length === 0)
+    throw new Error("The trusted control did not trip the refusal gate");
+  return { activated, violations: result.violations.length };
 }
 
 /** The strace wrapper for file access during a refusal run. */
@@ -439,11 +484,20 @@ export async function rerunOnce(lane) {
 }
 
 /** A loopback TCP canary: records every connection and answers nothing. */
-export function canary(create = createServer) {
+export function canary(create = createServer, attribute = null) {
   const hits = [];
   const server = create((socket) => {
-    const hit = { at: new Date().toISOString(), request: null };
+    const hit = { at: new Date().toISOString(), request: null, pid: null };
     hits.push(hit);
+    // Attributed while the connection is open (review F3): the peer's port
+    // names its socket, and the socket its process.
+    const attributed = attribute
+      ? attribute(socket.remotePort, socket.localPort).then(
+          (pid) => (hit.pid = pid),
+          () => {},
+        )
+      : Promise.resolve();
+    const destroy = () => void attributed.then(() => socket.destroy());
     // Keep only the request line's method and target host: enough to name
     // what tried to leave, never a body or credential.
     socket.once("data", (chunk) => {
@@ -458,9 +512,9 @@ export function canary(create = createServer) {
           host = host.split("/")[0];
         }
       hit.request = `${method ?? ""} ${host}`.slice(0, 200);
-      socket.destroy();
+      destroy();
     });
-    setTimeout(() => socket.destroy(), 2000);
+    setTimeout(destroy, 2000);
   });
   return new Promise((resolveCanary, reject) => {
     server.once("error", reject);
@@ -550,7 +604,8 @@ export async function egressFixture(name, deps) {
           "-yy",
           "-qq",
           "-e",
-          "trace=connect,sendto,sendmsg",
+          // Spawns too: threads are attributed to their process from the trace.
+          "trace=connect,sendto,sendmsg,clone,clone3,fork,vfork",
           "-o",
           trace,
           command,
@@ -566,18 +621,25 @@ export async function egressFixture(name, deps) {
           async () => snapshots.push(await deps.procSnapshot()),
         ),
     });
-    const roles = deps.mergeRoles(
-      snapshots.map((snapshot) => deps.rolesFrom(snapshot).roles),
-    );
-    const traffic = deps.classify(
-      deps.parseTrace(await readFile(trace, "utf8")),
-      {
-        roles,
-        diagnosticsPort: fixture.diagnosticsPort,
-        canaries: [csp.port],
-        productCanaries: [proxy.port],
-      },
-    );
+    const seen = snapshots.map((snapshot) => deps.rolesFrom(snapshot));
+    const extensionHost = seen.flatMap((found) => found.extensionHosts)[0];
+    const supervisors = [
+      ...new Set(seen.flatMap((found) => found.supervisors)),
+    ];
+    const traceText = await readFile(trace, "utf8");
+    const roles = deps.mergeRoles([
+      deps.rolesFromTrace(deps.threadGroups(traceText), {
+        extensionHost,
+        supervisors,
+      }),
+      ...seen.map((found) => found.roles),
+    ]);
+    const traffic = deps.classify(deps.parseTrace(traceText), {
+      roles,
+      diagnosticsPort: fixture.diagnosticsPort,
+      canaries: [csp.port],
+      productCanaries: [proxy.port],
+    });
     const opened = await recorder.read();
     const problems = [];
     if (![...roles.values()].includes("extension-host"))
@@ -586,8 +648,20 @@ export async function egressFixture(name, deps) {
       problems.push("the extension host never reached the diagnostics port");
     if (traffic.violations.length)
       problems.push(`violations ${JSON.stringify(traffic.violations)}`);
-    // Proxy use is attributed by the trace (violations above); the canary's
-    // own record names what the editor platform asked for.
+    // Every proxy connection must be attributed to a process, and none may
+    // be the product's (review F3); the editor platform's own are recorded.
+    for (const hit of proxy.hits) {
+      const role = hit.pid === null ? null : (roles.get(hit.pid) ?? "editor");
+      hit.role = role;
+      if (role === null)
+        problems.push(
+          `an unattributed proxy connection (${hit.request ?? "no request"})`,
+        );
+      else if (role !== "editor")
+        problems.push(
+          `the ${role} used the proxy (${hit.request ?? "no request"})`,
+        );
+    }
     if (csp.hits.length)
       problems.push(`${csp.hits.length} webview canary connections`);
     const hostile = run.driven.hostile;
@@ -609,7 +683,11 @@ export async function egressFixture(name, deps) {
       dirs: run.dirs,
       traffic,
       threads: roles.size,
-      proxyRequests: proxy.hits.map((hit) => hit.request ?? "no request"),
+      proxyRequests: proxy.hits.map(({ request, pid, role }) => ({
+        request: request ?? "no request",
+        pid,
+        role,
+      })),
       webviewHits: csp.hits.length,
       hostile,
       documentation: { url, confirmation: run.driven.confirmation },
@@ -656,6 +734,30 @@ export function normalCleanup(outcomes) {
     endedAt: runs.at(-1)?.endedAt,
     detail: { fixtures },
   };
+}
+
+/** The measured values a record carries in its bounds field (review F11). */
+export function measuredBounds(context, run) {
+  if (!run) return {};
+  if (context === "stress")
+    return {
+      p95LatencyMs: run.p95LatencyMs,
+      maxLatencyMs: run.maxLatencyMs,
+      rssDeltaMiB:
+        Math.round(((run.rss.settled - run.rss.baseline) / 1048576) * 10) / 10,
+      heapDeltaMiB:
+        Math.round(((run.heap.settled - run.heap.baseline) / 1048576) * 10) /
+        10,
+    };
+  if (context === "egress")
+    return {
+      extensionHostConnections: run.traffic.extensionHost.reduce(
+        (sum, entry) => sum + entry.count,
+        0,
+      ),
+      violations: run.traffic.violations.length,
+    };
+  return {};
 }
 
 /** Writes one lane's record; returns its path. */
@@ -709,15 +811,18 @@ async function main() {
   const npmEnv = await (
     await import("./prepare-published-framework.mjs")
   ).npmEnvironment(root);
-  let cdpPort = 9400;
   let runtime = null;
   const hostRun = (context) => async (options) => {
+    // A free debugging port per run, checked closed (review F10).
+    const cdpPort = await freePort();
+    if (!(await host.portClosed(cdpPort)))
+      throw new Error(`Debugging port ${cdpPort} is in use`);
     const run = await host.hostRun({
       executable,
       vsix,
       context,
       readEntries,
-      cdpPort: cdpPort++,
+      cdpPort,
       ...options,
     });
     return run;
@@ -725,11 +830,18 @@ async function main() {
   const attachAnd = (steps) => async (session) => {
     const port = session.cdpPort;
     const { browser, page } = await drive.attach(port, chromium);
-    // Identified once the window exists: its renderer names the app path.
-    runtime ??= await host
-      .editorRuntime(await session.owned())
-      .catch(() => null);
     try {
+      // Every session must be the product named by --product (review F1);
+      // identified once the window exists, as its renderer names the app path.
+      const identity = await host.editorRuntime(await session.owned());
+      if (identity.appName !== host.PRODUCTS[product].appName)
+        throw new Error(
+          `--product ${product} drove ${JSON.stringify(identity.appName)}, not ${JSON.stringify(host.PRODUCTS[product].appName)}`,
+        );
+      runtime = {
+        ...identity,
+        buildKey: `${identity.appName}+${identity.version}+${identity.commit}`,
+      };
       const result = await steps(page);
       await drive.closeWindow(page, browser);
       return result;
@@ -789,6 +901,7 @@ async function main() {
         : run
           ? "complete"
           : "not-applicable",
+      bounds: measuredBounds(context, run),
       validate: validateEvidence,
     });
     const path =
@@ -816,6 +929,44 @@ async function main() {
     console.log(`${result.toUpperCase()} ${context} ${name}: ${path}`);
   };
   const network = await import("./audit-network.mjs");
+  // The hostile labels the fixture overlay approves (framework-acceptable ones).
+  const approvedLabels = JSON.parse(
+    await readFile(
+      resolve(root, "test/fixtures/release/hostile-labels.json"),
+      "utf8",
+    ),
+  )
+    .filter((label) => !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(label))
+    .map((label) => `/labels/${label}`);
+  /** The application's processes while Live, recorded for revalidation. */
+  const liveApplication = async () => {
+    const { application } = network.rolesFrom(await host.procSnapshot());
+    return (
+      await Promise.all(application.map((pid) => host.processRecord(pid)))
+    ).filter(Boolean);
+  };
+  /** Recorded processes still alive with the same start time. */
+  const stillRunning = async (records) =>
+    (
+      await Promise.all(
+        records.map(async (record) =>
+          (await host.processRecord(record.pid))?.startTime === record.startTime
+            ? record.pid
+            : null,
+        ),
+      )
+    ).filter((pid) => pid !== null);
+  /** Binds a loopback port until released, to make a launch fail. */
+  const occupy = async (port) => {
+    const { createServer: server } = await import("node:net");
+    const holder = server();
+    await new Promise((resolveListen, reject) => {
+      holder.once("error", reject);
+      holder.listen(port, "127.0.0.1", resolveListen);
+    });
+    return () =>
+      new Promise((resolveClose) => holder.close(() => resolveClose()));
+  };
   const stress = await import("./stress-vsix.mjs");
   const web = await import("./web-vsix.mjs");
   let failed = false;
@@ -845,6 +996,26 @@ async function main() {
       classifyFiles: network.classifyFiles,
       parseFileTrace: network.parseFileTrace,
       productActivated: host.productActivated,
+      ...(context === "restricted"
+        ? {
+            controlRun: hostRun("trusted"),
+            driveControl: (session) =>
+              attachAnd(async (page) => {
+                const extensionHost = await drive.until(
+                  async () =>
+                    (await host.extensionHost(await session.owned())) ??
+                    undefined,
+                  { timeoutMs: 30_000, what: "the extension host" },
+                );
+                const start = Date.now() / 1000;
+                await drive.runCommand(page, "refresh");
+                await new Promise((resolveWait) =>
+                  setTimeout(resolveWait, 3000),
+                );
+                return { bracket: [start, Date.now() / 1000], extensionHost };
+              })(session),
+          }
+        : {}),
     };
     const fixtureDeps = {
       restoreFixture: (fixture) =>
@@ -863,7 +1034,10 @@ async function main() {
     const egressDeps = {
       ...deps,
       ...fixtureDeps,
-      canary: () => canary(),
+      canary: () =>
+        canary(undefined, (peer, local) => host.socketOwner(peer, local)),
+      threadGroups: network.threadGroups,
+      rolesFromTrace: network.rolesFromTrace,
       linkRecorder,
       procSnapshot: () => host.procSnapshot(),
       parseTrace: network.parseTrace,
@@ -1043,22 +1217,35 @@ async function main() {
                       trustedFixture(name, {
                         ...deps,
                         ...fixtureDeps,
-                        driveFirst: (session, fixture, http) =>
+                        driveFirst: (session, fixture, http, checks) =>
                           attachAnd(async (page) => {
                             await drive.selectProject(page, fixture.label);
+                            // Selection starts nothing (review F8).
+                            const afterSelect =
+                              await checks.idle("after Select");
                             const scope = await drive.launchSelected(
                               page,
                               fixture,
                             );
+                            const applicationRecords = await liveApplication();
                             return {
+                              afterSelect,
                               scope,
-                              workflow: await drive.inspectWorkflow(page, http),
+                              applicationRecords,
+                              workflow: await drive.inspectWorkflow(
+                                page,
+                                http,
+                                approvedLabels,
+                              ),
                             };
                           })(session),
                         driveRestart: (session, fixture, http) =>
                           attachAnd((page) =>
-                            drive.restartWorkflow(page, fixture, http),
+                            drive.restartWorkflow(page, fixture, http, () =>
+                              occupy(fixture.diagnosticsPort),
+                            ),
                           )(session),
+                        stillRunning: (records) => stillRunning(records),
                       }),
                   ])
                 : [
@@ -1116,7 +1303,7 @@ async function main() {
         context: "trusted",
         startedAt: normal.startedAt ?? new Date().toISOString(),
         endedAt: normal.endedAt ?? new Date().toISOString(),
-        detail: normal.detail,
+        detail: { editor, runtime, ...normal.detail },
         cleanup: normal.result === "pass" ? "complete" : "survivors-recorded",
         validate: validateEvidence,
       });

@@ -14,6 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import {
   FIXTURE_NAMES,
   OUT,
+  approveLabels,
   atPlaceholder,
   buildClient,
   checkDenoLock,
@@ -856,4 +857,49 @@ test("prepared fixtures, if present, hold only exact framework specifiers", asyn
         path,
       );
     }
+});
+
+test("the label patch approves the hostile routes in the generated config only", async () => {
+  const { transform } = await import("esbuild");
+  const generated = [
+    "import { createApplication } from '@setu-ts/kernel';",
+    "import { registerGeneratedRoutes } from './src/controllers/index.ts';",
+    "export function createApp(_env?: unknown, devtool?: { diagnostics?: { labels?: object } }) {",
+    "  const app = createApplication({",
+    "    ...(devtool?.diagnostics !== undefined ? { diagnostics: devtool.diagnostics } : {}),",
+    "  });",
+    "  registerGeneratedRoutes(app.router, app.services);",
+    "  return app;",
+    "}",
+    "",
+  ].join("\n");
+  const patched = approveLabels(generated);
+  assert.match(
+    patched,
+    /import \{ registerGeneratedRoutes, D04_HOSTILE_ROUTES \} from '\.\/src\/controllers\/index\.ts';/,
+  );
+  assert.match(patched, /routes: \[\.\.\.D04_HOSTILE_ROUTES\]/);
+  // Approval keeps any labels the devtool supplied, and only when it runs.
+  assert.match(patched, /labels: \{ \.\.\.devtool\.diagnostics\.labels,/);
+  assert.match(patched, /devtool\?\.diagnostics !== undefined\n/);
+  assert.equal(
+    patched.split("\n").slice(-5).join("\n"),
+    generated.split("\n").slice(-5).join("\n"),
+  );
+  await transform(patched, { loader: "ts" });
+  // A changed CLI rendering is refused, never patched approximately.
+  assert.throws(
+    () => approveLabels(generated.replace("registerGeneratedRoutes }", "x }")),
+    /does not hold exactly one "import \{ registerGeneratedRoutes \} from/,
+  );
+  assert.throws(
+    () =>
+      approveLabels(
+        generated.replace(
+          "    ...(devtool",
+          "    ...(devtool?.diagnostics !== undefined ? { diagnostics: devtool.diagnostics } : {}),\n    ...(devtool",
+        ),
+      ),
+    /does not hold exactly one/,
+  );
 });

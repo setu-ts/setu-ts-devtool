@@ -10,32 +10,62 @@ import {
   rowStatus,
 } from "../../scripts/release/check-evidence.mjs";
 
-const CANDIDATE = "a".repeat(64);
+import { createHash } from "node:crypto";
+
+const ARCHIVE = Buffer.from("the candidate archive");
+const CANDIDATE = createHash("sha256").update(ARCHIVE).digest("hex");
 const RELEASE = "b".repeat(64);
-const record = (overrides = {}) => ({
-  candidateSha256: CANDIDATE,
-  releaseSetSha256: RELEASE,
-  sourceCommit: "c".repeat(40),
-  fixtureSha256: null,
-  command: ["npm", "run", "x"],
-  exitStatus: 0,
-  startedAt: "2026-11-16T01:00:00Z",
-  endedAt: "2026-11-16T01:01:00Z",
-  product: "code-oss",
-  versions: {
-    editor: "1.138.0",
-    node: null,
-    electron: null,
-    os: "linux",
-    arch: "x64",
-  },
-  context: "trusted",
-  bounds: {},
-  cleanup: "complete",
-  logs: [],
-  result: "pass",
-  ...overrides,
-});
+const APPS = { "code-oss": "Code - OSS", vscode: "Visual Studio Code" };
+const record = (overrides = {}) => {
+  const product = overrides.product ?? "code-oss";
+  return {
+    candidateSha256: CANDIDATE,
+    releaseSetSha256: RELEASE,
+    sourceCommit: "c".repeat(40),
+    fixtureSha256: null,
+    command: ["npm", "run", "x"],
+    exitStatus: 0,
+    startedAt: "2026-11-16T01:00:00Z",
+    endedAt: "2026-11-16T01:01:00Z",
+    product,
+    versions: {
+      editor: "1.138.0",
+      node: "24.19.0",
+      electron: "42.11.18",
+      os: "linux",
+      arch: "x64",
+    },
+    context: "trusted",
+    bounds: {},
+    cleanup: "complete",
+    logs: [],
+    result: "pass",
+    detail: {
+      runtime: { appName: APPS[product] ?? null, buildKey: `build-${product}` },
+    },
+    ...overrides,
+  };
+};
+/** A record that matches its row's product and context. */
+const forRow = ({ product, context, preCandidate }, overrides = {}) =>
+  record({
+    product,
+    context,
+    ...(preCandidate ? { candidateSha256: null } : {}),
+    ...(product === "vscode-web" || product === null
+      ? {
+          versions: {
+            editor: null,
+            node: null,
+            electron: null,
+            os: "linux",
+            arch: "x64",
+          },
+          detail: {},
+        }
+      : {}),
+    ...overrides,
+  });
 
 test("every product needs every per-product row; shared rows once", () => {
   const rows = requiredRows(["p"]);
@@ -49,42 +79,73 @@ test("every product needs every per-product row; shared rows once", () => {
 
 test("a row passes only with valid, passing evidence for the candidate and release set", () => {
   const context = { candidate: CANDIDATE, releaseSha256: RELEASE };
-  const row = { id: "r", path: "x.json" };
-  assert.equal(rowStatus(row, record(), context).status, "pass");
+  const row = requiredRows().find(({ id }) => id === "code-oss restricted");
+  const good = forRow(row);
+  assert.equal(rowStatus(row, good, context).status, "pass");
+  assert.equal(rowStatus(row, good, context).buildKey, "build-code-oss");
   assert.deepEqual(rowStatus(row, undefined, context).problems, [
     "no evidence",
   ]);
   assert.equal(rowStatus(row, undefined, context).status, "open");
   assert.equal(rowStatus(row, null, context).status, "fail");
   assert.deepEqual(
-    rowStatus(row, record({ result: "fail", exitStatus: 1 }), context).problems,
+    rowStatus(row, forRow(row, { result: "fail", exitStatus: 1 }), context)
+      .problems,
     ["result fail"],
   );
   assert.deepEqual(
-    rowStatus(row, record({ releaseSetSha256: "d".repeat(64) }), context)
+    rowStatus(row, forRow(row, { releaseSetSha256: "d".repeat(64) }), context)
       .problems,
     ["another release set"],
   );
   assert.deepEqual(
-    rowStatus(row, record({ candidateSha256: "e".repeat(64) }), context)
+    rowStatus(row, forRow(row, { candidateSha256: "e".repeat(64) }), context)
       .problems,
     ["another candidate"],
   );
   assert.match(
-    rowStatus(row, record({ context: "cloud" }), context).problems.join(),
+    rowStatus(row, forRow(row, { context: "cloud" }), context).problems.join(),
     /context is invalid/,
   );
-  const pre = { ...row, preCandidate: true };
-  assert.equal(
+  // Review F2: a record of another product or context is not the row's.
+  assert.deepEqual(
+    rowStatus(row, forRow(row, { context: "trusted" }), context).problems,
+    ['context "trusted", not "restricted"'],
+  );
+  const vscode = requiredRows().find(({ id }) => id === "vscode restricted");
+  assert.deepEqual(rowStatus(vscode, good, context).problems, [
+    'product "code-oss", not "vscode"',
+    'the editor identified as "Code - OSS"',
+  ]);
+  // Review F1: the running editor must identify as the row's product.
+  assert.deepEqual(
+    rowStatus(row, forRow(row, { detail: {} }), context).problems,
+    ["the editor identified as null"],
+  );
+  assert.deepEqual(
     rowStatus(
-      pre,
-      record({ candidateSha256: null, context: "refusal" }),
+      row,
+      forRow(row, { versions: { ...good.versions, electron: null } }),
       context,
-    ).status,
+    ).problems,
+    ["incomplete editor versions"],
+  );
+  assert.equal(
+    rowStatus(row, forRow(row, { detail: {} }), context).buildKey,
+    null,
+  );
+  // Rows without an editor ignore the runtime; pre-candidate rows may omit it.
+  const web = requiredRows().find(({ id }) => id === "web refusal");
+  assert.equal(rowStatus(web, forRow(web), context).status, "pass");
+  const pre = requiredRows().find(({ id }) => id === "Bun lock refusal");
+  assert.equal(rowStatus(pre, forRow(pre), context).status, "pass");
+  assert.equal(
+    rowStatus(pre, forRow(pre, { candidateSha256: CANDIDATE }), context).status,
     "pass",
   );
   assert.equal(
-    rowStatus(pre, record({ candidateSha256: "e".repeat(64) }), context).status,
+    rowStatus(pre, forRow(pre, { candidateSha256: "e".repeat(64) }), context)
+      .status,
     "fail",
   );
 });
@@ -96,7 +157,9 @@ async function tree(files) {
     await mkdir(dirname(full), { recursive: true });
     await writeFile(
       full,
-      typeof content === "string" ? content : JSON.stringify(content),
+      typeof content === "string" || Buffer.isBuffer(content)
+        ? content
+        : JSON.stringify(content),
     );
   }
   return root;
@@ -104,41 +167,77 @@ async function tree(files) {
 
 test("acceptance is releasable only when the package and every row pass", async () => {
   const base = {
+    "setu-ts-devtool-0.0.1.vsix": ARCHIVE,
     "setu-ts-devtool-0.0.1.sha256": `${CANDIDATE}  setu-ts-devtool-0.0.1.vsix\n`,
     "framework-provenance.json": { releaseSha256: RELEASE },
     "package-audit.json": { result: "pass", sha256: CANDIDATE },
     "reproducibility.json": { identical: true, a: { sha256: CANDIDATE } },
   };
-  for (const { path, preCandidate } of requiredRows(["p"]))
-    base[`evidence/${path}`] = record(
-      preCandidate ? { candidateSha256: null, context: "refusal" } : {},
-    );
+  for (const row of requiredRows()) base[`evidence/${row.path}`] = forRow(row);
   const root = await tree(base);
   try {
-    const passed = await acceptance(reader(root), { products: ["p"] });
+    const passed = await acceptance(reader(root));
+    assert.deepEqual(passed.problems, []);
     assert.equal(passed.releasable, true);
-    assert.deepEqual(passed.counts, { pass: 15, fail: 0, open: 0 });
-    const withVsCode = await acceptance(reader(root), { products: ["p", "q"] });
-    assert.equal(withVsCode.releasable, false);
-    assert.equal(withVsCode.counts.open, 9);
+    assert.deepEqual(passed.counts, { pass: 24, fail: 0, open: 0 });
+    const codeOnly = await acceptance(reader(root), {
+      products: ["code-oss"],
+    });
+    assert.deepEqual(codeOnly.counts, { pass: 15, fail: 0, open: 0 });
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+  // Review F1: Microsoft VS Code rows run on the Code - OSS build count once.
+  const same = { ...base };
+  for (const row of requiredRows(["vscode"]))
+    if (row.product === "vscode")
+      same[`evidence/${row.path}`] = forRow(row, {
+        detail: {
+          runtime: {
+            appName: "Visual Studio Code",
+            buildKey: "build-code-oss",
+          },
+        },
+      });
+  const shared = await tree(same);
+  try {
+    const result = await acceptance(reader(shared));
+    assert.equal(result.releasable, false);
+    assert.deepEqual(result.problems, [
+      "code-oss and vscode report one build (build-code-oss)",
+    ]);
+  } finally {
+    await rm(shared, { recursive: true, force: true });
+  }
+  // Review F2: the archive is hashed; a .sha256 naming it is not enough.
+  const swapped = await tree({
+    ...base,
+    "setu-ts-devtool-0.0.1.vsix": "other",
+  });
+  try {
+    const result = await acceptance(reader(swapped));
+    assert.equal(result.releasable, false);
+    assert.ok(
+      result.problems.includes("the .sha256 file does not match the archive"),
+    );
+  } finally {
+    await rm(swapped, { recursive: true, force: true });
   }
   const broken = await tree({
     "setu-ts-devtool-0.0.1.sha256": "garbage",
     "package-audit.json": { result: "fail" },
-    "evidence/hosts/p/restricted.json": "{",
+    "evidence/hosts/code-oss/restricted.json": "{",
   });
   try {
-    const result = await acceptance(reader(broken), { products: ["p"] });
+    const result = await acceptance(reader(broken));
     assert.deepEqual(result.problems, [
-      "no candidate checksum",
+      "no candidate archive",
       "no framework provenance",
       "the package audit did not pass for the candidate",
       "reproducibility is not proven for the candidate",
     ]);
     assert.equal(
-      result.rows.find(({ id }) => id === "p restricted").status,
+      result.rows.find(({ id }) => id === "code-oss restricted").status,
       "fail",
     );
   } finally {

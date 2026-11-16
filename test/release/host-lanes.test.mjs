@@ -24,7 +24,9 @@ import {
   freePort,
   httpStatus,
   linkRecorder,
+  measuredBounds,
   parseArgs,
+  refusalControl,
   restrictedLane,
   trustedFixture,
   virtualLane,
@@ -37,6 +39,8 @@ import {
   parseFileTrace,
   parseTrace,
   rolesFrom,
+  rolesFromTrace,
+  threadGroups,
 } from "../../scripts/release/audit-network.mjs";
 
 const fileDeps = {
@@ -159,7 +163,12 @@ function trustedDeps(state = {}) {
     driveFirst: async (session, fixture, http) => ({
       first: fixture.name,
       port: await http(),
+      applicationRecords: state.records ?? [{ pid: 10, startTime: "1" }],
     }),
+    stillRunning: async (records) =>
+      (state.lingering ?? []).filter((pid) =>
+        records.some((record) => record.pid === pid),
+      ),
     driveRestart: async (session, fixture) => ({ restart: fixture.name }),
   };
 }
@@ -168,7 +177,12 @@ test("a trusted fixture runs two sessions on one profile and checks cleanup afte
   const deps = trustedDeps();
   const result = await trustedFixture("d04-deno", deps);
   assert.equal(result.appPort, 45000);
-  assert.deepEqual(result.first.driven, { first: "d04-deno", port: 45000 });
+  assert.deepEqual(result.first.driven, {
+    first: "d04-deno",
+    port: 45000,
+    applicationRecords: [{ pid: 10, startTime: "1" }],
+  });
+  assert.equal(result.afterClose.recordedGone, 1);
   assert.deepEqual(result.restart.driven, { restart: "d04-deno" });
   assert.deepEqual(result.afterClose.ports, { 49191: true, 45000: true });
   assert.deepEqual(deps.calls[0].extraEnv, { PORT: "45000" });
@@ -192,6 +206,15 @@ test("a busy port, a lingering process or an open port fails the trusted fixture
   await assert.rejects(
     trustedFixture("d04-deno", trustedDeps({ leftOpen: true })),
     /after the window closed/,
+  );
+  // Review F10: the recorded application processes must all be gone.
+  await assert.rejects(
+    trustedFixture("d04-deno", trustedDeps({ records: [] })),
+    /No application process was recorded while Live/,
+  );
+  await assert.rejects(
+    trustedFixture("d04-deno", trustedDeps({ lingering: [10] })),
+    /Recorded application processes 10 outlived the window/,
   );
 });
 
@@ -403,6 +426,8 @@ function egressDeps(
     parseTrace,
     classify,
     rolesFrom,
+    rolesFromTrace,
+    threadGroups,
     mergeRoles,
     hostRun: async (options) => {
       const [command, args] = options.wrap("code", ["--x"]);
@@ -452,7 +477,8 @@ test("the egress lane passes when only the diagnostics port is reached", () =>
       trace: (probes) => [diag, toProxy(99, probes)].join("\n"),
       hostile: blocked,
       snapshot: SNAPSHOT,
-      hits: [{ request: "CONNECT redirector.gvt1.com:443" }],
+      // The editor platform's own proxy use: a process outside both roles.
+      hits: [{ request: "CONNECT redirector.gvt1.com:443", pid: 5 }],
     });
     const result = await egressFixture("d04-deno", deps);
     assert.deepEqual(
@@ -464,7 +490,9 @@ test("the egress lane passes when only the diagnostics port is reached", () =>
       1,
       "the editor platform's proxy use is recorded",
     );
-    assert.deepEqual(result.proxyRequests, ["CONNECT redirector.gvt1.com:443"]);
+    assert.deepEqual(result.proxyRequests, [
+      { request: "CONNECT redirector.gvt1.com:443", pid: 5, role: "editor" },
+    ]);
     assert.equal(
       result.documentation.url,
       "https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/security.md",
@@ -485,6 +513,37 @@ test("the egress lane fails on product proxy use, webview escapes or a missing h
       ),
       /violations .*"reason":"proxy"/,
     );
+    // Review F3: each proxy connection is attributed; the product may not
+    // use the proxy, and an unattributed connection fails.
+    await assert.rejects(
+      egressFixture(
+        "d04-deno",
+        egressDeps(root, {
+          trace: () => diag,
+          hostile: blocked,
+          snapshot: SNAPSHOT,
+          hits: [
+            { request: "CONNECT example.com:443", pid: 20 },
+            { pid: null },
+          ],
+        }),
+      ),
+      /the application used the proxy \(CONNECT example.com:443\); an unattributed proxy connection \(no request\)/,
+    );
+    // A thread spawned after the last snapshot is attributed from the trace.
+    const spawned = await egressFixture(
+      "d04-deno",
+      egressDeps(root, {
+        trace: () =>
+          [
+            "20 clone3({flags=CLONE_VM|CLONE_THREAD, exit_signal=0}, 88) = 21",
+            diag,
+          ].join("\n"),
+        hostile: blocked,
+        snapshot: SNAPSHOT,
+      }),
+    );
+    assert.equal(spawned.threads, 4);
     await assert.rejects(
       egressFixture(
         "d04-node-ws",
@@ -776,3 +835,65 @@ test("a refusal context where the product activated fails", () =>
       /The product activated in a refusal context/,
     );
   }));
+
+test("the trusted control must activate the product and trip the file gate", () =>
+  scratch(async (root) => {
+    const deps = (activated, violations) => ({
+      scratch: (name) => `/s/${name}`,
+      driveControl: "drive",
+      controlRun: async (options) => {
+        assert.equal(options.drive, "drive");
+        assert.equal(options.scratch, "/s/restricted-control");
+        await writeFile(join(root, "control.trace"), "trace");
+        return {
+          dirs: { user: "/u" },
+          driven: { bracket: [0, 1], extensionHost: { tids: [4, 5] } },
+        };
+      },
+      productActivated: async (user) => user === "/u" && activated,
+      parseFileTrace: (text) => [text],
+      classifyFiles: (events, { roles, workspace }) => {
+        assert.deepEqual(events, ["trace"]);
+        assert.equal(workspace, "/w");
+        assert.equal(roles.get(5), "extension-host");
+        return { violations: Array(violations).fill({}) };
+      },
+    });
+    assert.deepEqual(await refusalControl(deps(true, 3), root, "/w"), {
+      activated: true,
+      violations: 3,
+    });
+    for (const [activated, violations] of [
+      [false, 3],
+      [true, 0],
+    ])
+      await assert.rejects(
+        refusalControl(deps(activated, violations), root, "/w"),
+        /did not trip the refusal gate/,
+      );
+  }));
+
+test("measured bounds summarize the stress and egress runs", () => {
+  assert.deepEqual(measuredBounds("stress", null), {});
+  assert.deepEqual(
+    measuredBounds("stress", {
+      p95LatencyMs: 503,
+      maxLatencyMs: 509,
+      rss: { baseline: 0, settled: 36909875 },
+      heap: { baseline: 1048576, settled: 3460301 },
+    }),
+    {
+      p95LatencyMs: 503,
+      maxLatencyMs: 509,
+      rssDeltaMiB: 35.2,
+      heapDeltaMiB: 2.3,
+    },
+  );
+  assert.deepEqual(
+    measuredBounds("egress", {
+      traffic: { extensionHost: [{ count: 30 }, { count: 1 }], violations: [] },
+    }),
+    { extensionHostConnections: 31, violations: 0 },
+  );
+  assert.deepEqual(measuredBounds("trusted", { any: 1 }), {});
+});

@@ -226,25 +226,48 @@ const PASSING = {
   latencies: [100, 200, 300],
   rss: { baseline: 100e6, settled: 150e6 },
   heap: { baseline: 50e6, settled: 60e6 },
-  quality: { hostEvicted: 10, snapshotTruncated: true, clippedNodes: 0 },
+  quality: {
+    frameworkLost: 2,
+    collectorDropped: 0,
+    hostEvicted: 10,
+    snapshotTruncated: true,
+    clippedNodes: 5,
+    clippedEdges: 7,
+    clippedEvents: 9,
+  },
   burst: { refused: true, recovered: true },
   staleAfterClear: false,
 };
 
 test("the stress bounds: latency, memory, indicators, burst and Clear", () => {
+  // Collector drops are the documented exception: zero still passes.
   assert.deepEqual(evaluateStress(PASSING), []);
-  assert.deepEqual(
-    evaluateStress({
-      ...PASSING,
-      quality: { hostEvicted: 1, snapshotTruncated: false, clippedNodes: 3 },
-    }),
-    [],
-  );
+  // Review F5: every other indicator must show.
+  for (const [key, value, message] of [
+    ["frameworkLost", 0, "no framework loss was shown under load"],
+    ["hostEvicted", null, "no host eviction was shown under load"],
+    ["clippedNodes", 0, "no clipped node was shown under load"],
+    ["clippedEdges", 0, "no clipped relationship was shown under load"],
+    ["clippedEvents", 0, "no clipped timeline record was shown under load"],
+    [
+      "snapshotTruncated",
+      false,
+      "no snapshot truncation was shown at the maxima",
+    ],
+  ])
+    assert.deepEqual(
+      evaluateStress({
+        ...PASSING,
+        quality: { ...PASSING.quality, [key]: value },
+      }),
+      [message],
+      key,
+    );
   const failing = evaluateStress({
     latencies: [100, 600, 2500],
     rss: { baseline: 0, settled: LIMITS.rssDeltaBytes + 1 },
     heap: { baseline: 0, settled: LIMITS.heapDeltaBytes + 1 },
-    quality: {},
+    quality: PASSING.quality,
     burst: { refused: false, recovered: false },
     staleAfterClear: true,
   });
@@ -253,15 +276,21 @@ test("the stress bounds: latency, memory, indicators, burst and Clear", () => {
     "UI action maximum 2500 ms reaches 2000 ms",
     "settled RSS is 192 MiB above baseline",
     "settled heap is 96 MiB above baseline",
-    "no host eviction was shown under load",
-    "no topology clipping was shown at the maxima",
     "the 100-message burst was not refused",
     "the panel did not recover after the burst",
     "a record reappeared after Clear",
   ]);
-  assert.deepEqual(evaluateStress({ latencies: [] }).slice(0, 3), [
+  assert.deepEqual(evaluateStress({ latencies: [] }), [
     "no UI action was measured",
     "no RSS measurement",
     "no heap measurement",
+    "no framework loss was shown under load",
+    "no host eviction was shown under load",
+    "no clipped node was shown under load",
+    "no clipped relationship was shown under load",
+    "no clipped timeline record was shown under load",
+    "no snapshot truncation was shown at the maxima",
+    "the 100-message burst was not refused",
+    "the panel did not recover after the burst",
   ]);
 });

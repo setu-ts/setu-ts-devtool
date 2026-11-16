@@ -351,7 +351,7 @@ const itemsRows = (state) =>
  * filter and selection, Clear without rewinding the cursor, hide and reopen.
  * `http(path)` requests the application; it returns the HTTP status.
  */
-export async function inspectWorkflow(page, http) {
+export async function inspectWorkflow(page, http, labels = []) {
   const evidence = {};
   await until(async () => (await http("/ready")) === 200, {
     timeoutMs: timeouts.ready,
@@ -375,6 +375,8 @@ export async function inspectWorkflow(page, http) {
   });
   if (state.nodes.length === 0)
     throw new Error("The composition graph is empty");
+  if (labels.length)
+    evidence.hostileLabels = await hostileLabels(frame, state, labels);
   evidence.captured = {
     nodes: state.nodes.length,
     timeline: state.timeline.length,
@@ -467,26 +469,12 @@ export async function closeActiveEditor(page) {
  * The restarted session (plan steps 5–6): nothing restored or reattached,
  * then an explicit relaunch, one captured request, and Stop from the panel.
  */
-export async function restartWorkflow(page, fixture, http) {
+export async function restartWorkflow(page, fixture, http, occupy = null) {
   const evidence = {};
-  await sleep(timeouts.restart);
-  evidence.statusAtStart = await statusText(page);
-  if (evidence.statusAtStart === "Setu: Live")
-    throw new Error("A session was restored after restart");
-  const restoredPanel =
-    page.frames().length > 0 &&
-    (
-      await Promise.all(
-        page.frames().map((f) =>
-          f
-            .locator("h1", { hasText: "Setu-TS Inspection" })
-            .count()
-            .catch(() => 0),
-        ),
-      )
-    ).some((n) => n > 0);
-  if (restoredPanel)
-    throw new Error("The inspection panel was restored after restart");
+  // Activated first, so a restore on activation would show (review F4).
+  evidence.atStart = await nothingRestored(page);
+  if (occupy)
+    evidence.occupiedPort = await occupiedLaunch(page, fixture, occupy);
   await selectProject(page, fixture.label);
   evidence.scope = await launchSelected(page, fixture);
   await until(async () => (await http("/ready")) === 200, {
@@ -575,9 +563,19 @@ export async function notifications(page) {
 /** After a restart: no Live session and no inspection panel came back. */
 export async function nothingRestored(page) {
   await sleep(timeouts.restart);
-  const status = await statusText(page);
-  if (status === "Setu: Live")
-    throw new Error("A session was restored or reattached");
+  // Refresh activates the product; only then would a restore or reattach show.
+  if (!(await runCommand(page, "refresh")))
+    throw new Error("The palette has no Refresh command");
+  const status = await until(
+    async () => (await statusText(page)) ?? undefined,
+    {
+      what: "the product's status after activation",
+    },
+  );
+  if (status !== "Setu: Idle")
+    throw new Error(
+      `After restart the status is ${JSON.stringify(status)}, not Idle: restored or reattached`,
+    );
   const panels = await Promise.all(
     page.frames().map((frame) =>
       frame
@@ -595,6 +593,9 @@ export async function nothingRestored(page) {
  * Filter terms that discriminate between timeline rows ("" clears), so a
  * render that satisfies one is the host's answer, not a coincidence.
  */
+/** The panel's nodes per page; the stress topology fills more than one. */
+export const STRESS_PAGE_NODES = 100;
+
 export const STRESS_TERMS = ["request/", "middleware/", "", "handler"];
 
 /**
@@ -743,6 +744,30 @@ export async function stressWorkflow(
     };
     requestAnimationFrame(loop);
   });
+  try {
+    return await stressRun(page, frame, {
+      http,
+      loadRun,
+      hooks,
+      actions,
+      paceMs,
+      clears,
+      reopens,
+    });
+  } finally {
+    // A failed run must not leave the probe looping in the workbench.
+    await page.evaluate(() => {
+      globalThis.__setuFrames = null;
+    });
+  }
+}
+
+/** The stress run proper, with the frame probe already running. */
+async function stressRun(
+  page,
+  frame,
+  { http, loadRun, hooks, actions, paceMs, clears, reopens },
+) {
   await hooks.baseline();
   const loading = loadRun();
   const latencies = [];
@@ -755,7 +780,17 @@ export async function stressWorkflow(
   }
   const loaded = await loading;
   await frame.locator("input[type=search]").fill("");
-  const quality = (await panelState(frame)).quality;
+  // Read only once the host has answered the cleared filter: a full first
+  // page of nodes, not the last filter's (review F5).
+  const quality = (
+    await until(
+      async () => {
+        const s = await panelState(frame);
+        return s.nodes.length >= STRESS_PAGE_NODES ? s : undefined;
+      },
+      { what: "the unfiltered panel after the load" },
+    )
+  ).quality;
   const burstResult = await burst(page, frame);
   frame = burstResult.frame;
   for (let cycle = 0; cycle < clears; cycle++) {
@@ -798,4 +833,67 @@ export async function stressWorkflow(
     settled,
     frames,
   };
+}
+
+/**
+ * A launch against an occupied diagnostics port (S09): the session must fail
+ * with the neutral message and no pairing. `occupy()` binds the port and
+ * returns its release.
+ */
+export async function occupiedLaunch(page, fixture, occupy) {
+  const release = await occupy();
+  try {
+    await selectProject(page, fixture.label);
+    if (!(await runCommand(page, "launch")))
+      throw new Error("The palette has no Launch command");
+    if (fixture.member === null)
+      await answerInput(page, String(fixture.diagnosticsPort));
+    await answerDialog(page, "Launch");
+    const status = await until(
+      async () => {
+        const text = await statusText(page);
+        return text === "Setu: Failed" ? text : undefined;
+      },
+      {
+        timeoutMs: timeouts.capture,
+        what: "a failed launch on the occupied port",
+      },
+    );
+    const messages = await until(
+      async () => {
+        const shown = (await notifications(page)).filter((text) =>
+          text.startsWith("Setu-TS"),
+        );
+        return shown.length ? shown : undefined;
+      },
+      { what: "the failure message" },
+    );
+    return { status, messages };
+  } finally {
+    await release();
+  }
+}
+
+/**
+ * The approved hostile labels (S12): each is shown in the graph as literal
+ * text, nothing they spell ran, and the panel holds no image or injected script.
+ */
+export async function hostileLabels(frame, state, labels) {
+  const missing = labels.filter(
+    (label) => !state.nodes.some((node) => node.includes(label)),
+  );
+  if (missing.length)
+    throw new Error(
+      `The panel does not show ${missing.length} approved hostile labels as text`,
+    );
+  const probe = await frame.evaluate(() => ({
+    hostile: globalThis.__setuHostile ?? null,
+    images: document.images.length,
+    injected: [...document.scripts].filter((script) =>
+      script.textContent.includes("__setuHostile"),
+    ).length,
+  }));
+  if (probe.hostile !== null || probe.images > 0 || probe.injected > 0)
+    throw new Error(`A hostile label took effect: ${JSON.stringify(probe)}`);
+  return { shown: labels.length, ...probe };
 }

@@ -26,8 +26,9 @@ Everything else is refused before the extension reads your project or starts
 anything: Restricted Mode, virtual and web workspaces, remote windows
 (Remote-SSH, WSL, containers, Codespaces), Windows and macOS. Bun projects, and
 a Setu-TS workspace nested inside another npm workspace, are refused too. The
-refusal in Remote-SSH, Windows and macOS is unit-tested only; it has not been
-exercised in an installed editor.
+refusal in remote windows (Remote-SSH, WSL, containers, Codespaces), Windows
+and macOS is unit-tested only; it has not been exercised in an installed
+editor.
 
 ## Install
 
@@ -92,7 +93,7 @@ The panel's documentation buttons open only these pages:
 [architecture](https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/architecture.md),
 [security](https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/security.md)
 and the
-[framework diagnostics contract](https://github.com/setu-ts/setu-ts/blob/d7a04734be8a4658774c7fe5b5e30297d5103ef3/docs/diagnostics-protocol.md).
+[framework diagnostics contract](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/docs/diagnostics-protocol.md).
 
 ## Settings
 

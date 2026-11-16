@@ -5,6 +5,8 @@ import {
   mergeRoles,
   parseTrace,
   rolesFrom,
+  rolesFromTrace,
+  threadGroups,
 } from "../../scripts/release/audit-network.mjs";
 
 // Lines in the shapes `strace -f -yy` printed for Code OSS 1.138.0.
@@ -176,6 +178,74 @@ test("roles come from the supervisor: its parent is the host, its tree the appli
   assert.equal(found.get(23), "application");
   assert.equal(found.get(30), undefined);
   assert.equal(rolesFrom([]).roles.size, 0);
+  assert.deepEqual(rolesFrom(snapshot).supervisors, [20]);
+});
+
+test("thread groups and parents come from the trace's spawn calls", () => {
+  const groups = threadGroups(
+    [
+      // A host thread spawned and gone before any snapshot.
+      "10 clone3({flags=CLONE_VM|CLONE_FS|CLONE_THREAD|CLONE_SIGHAND, exit_signal=0}, 88) = 13",
+      // The supervisor's child process, then a thread of that thread's process.
+      "20 clone(child_stack=NULL, flags=CLONE_CHILD_SETTID|SIGCHLD) = 21",
+      "21 clone3({flags=CLONE_VM|CLONE_THREAD}, 88) = 24",
+      "24 clone3({flags=CLONE_VM|CLONE_THREAD}, 88) = 25",
+      // Interrupted calls resume with the flags of their first half.
+      "21 clone3({flags=CLONE_VM|CLONE_THREAD}, 88 <unfinished ...>",
+      "21 <... clone3 resumed>) = 26",
+      "20 vfork( <unfinished ...>",
+      "20 <... vfork resumed>) = 27",
+      "27 fork() = 28",
+      // Failed spawns and other calls name no child.
+      "21 clone3({flags=CLONE_VM}, 88) = -1 EAGAIN (Resource temporarily unavailable)",
+      "21 connect(3, {sa_family=AF_UNIX}, 16) = 0",
+    ].join("\n"),
+  );
+  assert.deepEqual(
+    [...groups.tgid],
+    [
+      [13, 10],
+      [24, 21],
+      [25, 21],
+      [26, 21],
+    ],
+  );
+  assert.deepEqual(
+    [...groups.parent],
+    [
+      [21, 20],
+      [27, 20],
+      [28, 27],
+    ],
+  );
+  const roles = rolesFromTrace(groups, {
+    extensionHost: 10,
+    supervisors: [20],
+  });
+  assert.equal(roles.get(13), "extension-host");
+  assert.equal(roles.get(10), "extension-host");
+  for (const tid of [20, 21, 24, 25, 26, 27, 28])
+    assert.equal(roles.get(tid), "application", `task ${tid}`);
+  // Without an identified host or supervisor nothing is attributed.
+  assert.equal(
+    rolesFromTrace(groups, { extensionHost: undefined, supervisors: [] }).size,
+    0,
+  );
+  // A parent cycle cannot hang the walk; only the named roles are attributed.
+  const cycle = {
+    tgid: new Map(),
+    parent: new Map([
+      [1, 2],
+      [2, 1],
+    ]),
+  };
+  assert.deepEqual(
+    [...rolesFromTrace(cycle, { extensionHost: 9, supervisors: [5] })],
+    [
+      [9, "extension-host"],
+      [5, "application"],
+    ],
+  );
 });
 
 test("role maps merge across snapshots, first role kept", () => {

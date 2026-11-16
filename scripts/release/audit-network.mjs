@@ -153,7 +153,12 @@ export function rolesFrom(snapshot) {
         : null;
     if (role) for (const tid of [p.pid, ...p.tids]) roles.set(tid, role);
   }
-  return { roles, extensionHosts: [...hosts], application: [...application] };
+  return {
+    roles,
+    extensionHosts: [...hosts],
+    supervisors: supervisors.map((p) => p.pid),
+    application: [...application],
+  };
 }
 
 /** Merges role maps from several snapshots (threads come and go). */
@@ -234,4 +239,75 @@ export function classifyFiles(
     violations,
     editor: [...editor].map(([key, count]) => ({ path: key, count })),
   };
+}
+
+// Thread groups from the trace itself (review F3): `clone`, `clone3`, `fork`
+// and `vfork` lines say which new task is a thread of its caller's process
+// (CLONE_THREAD) and which is a new process, so a thread that exits before any
+// /proc snapshot is still attributed to its process.
+const SPAWN = /^(\d+) +(?:<\.\.\. )?(clone3?|v?fork)(?: resumed>)?(.*)$/;
+
+/** tid → thread-group id, and process → parent process, from a trace. */
+export function threadGroups(text) {
+  const tgid = new Map();
+  const parent = new Map();
+  const pending = new Map();
+  const group = (tid) => tgid.get(tid) ?? tid;
+  for (const line of text.split("\n")) {
+    const match = SPAWN.exec(line);
+    if (!match) continue;
+    const [, tidText, call, rest] = match;
+    const tid = Number(tidText);
+    const unfinished = rest.includes("<unfinished ...>");
+    const resumed = line.includes("resumed>");
+    const flags = resumed
+      ? pending.get(tid)
+      : /CLONE_THREAD/.test(rest)
+        ? "thread"
+        : "process";
+    if (unfinished) {
+      pending.set(tid, flags);
+      continue;
+    }
+    pending.delete(tid);
+    const child = Number(/= (\d+)\s*$/.exec(rest)?.[1] ?? NaN);
+    if (!Number.isInteger(child) || child <= 0) continue;
+    if (flags === "thread" && call !== "fork" && call !== "vfork")
+      tgid.set(child, group(tid));
+    else parent.set(child, group(tid));
+  }
+  return { tgid, parent };
+}
+
+/**
+ * Roles for every traced task: threads of the extension host's process are
+ * the host; the supervisors and every process below them, with their
+ * threads, are the application.
+ */
+export function rolesFromTrace(groups, { extensionHost, supervisors }) {
+  const roles = new Map();
+  const group = (tid) => groups.tgid.get(tid) ?? tid;
+  const below = (pid) => {
+    for (
+      let at = pid, hops = 0;
+      at !== undefined && hops < 64;
+      at = groups.parent.get(at), hops++
+    )
+      if (supervisors.includes(at)) return true;
+    return false;
+  };
+  const tasks = new Set([
+    ...groups.tgid.keys(),
+    ...groups.tgid.values(),
+    ...groups.parent.keys(),
+    extensionHost,
+    ...supervisors,
+  ]);
+  for (const tid of tasks) {
+    if (tid === undefined || tid === null) continue;
+    const process = group(tid);
+    if (process === extensionHost) roles.set(tid, "extension-host");
+    else if (below(process)) roles.set(tid, "application");
+  }
+  return roles;
 }

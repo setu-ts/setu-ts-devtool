@@ -17,6 +17,7 @@ import {
   archiveEntries,
   buildKey,
   editorArgs,
+  editorBinaries,
   editorEnvironment,
   editorIdentity,
   editorProcesses,
@@ -330,6 +331,37 @@ test("editor processes are found by profile path, the Electron main by parentage
     const found = (await editorProcesses(user, root)).sort((a, b) => a - b);
     assert.deepEqual(found, [10, 11, 12, 15]);
     assert.deepEqual(await editorProcesses(user, join(root, "missing")), []);
+    // Review F1: Microsoft VS Code runs its own binaries, not an electron one.
+    const code = "/usr/share/code/code";
+    await proc(root, 20, {
+      exe: code,
+      cmdline: `${code}\0--user-data-dir\0--extensions-dir`,
+    });
+    await proc(root, 21, {
+      exe: code,
+      ppid: 20,
+      cmdline: `${code} --type=renderer --user-data-dir=${user}`,
+    });
+    await proc(root, 22, {
+      exe: "/usr/share/code/chrome_crashpad_handler",
+      ppid: 20,
+      cmdline: `crashpad --database=${user}/Crashpad`,
+    });
+    assert.deepEqual(
+      (await editorProcesses(user, root)).filter((pid) => pid >= 20),
+      [],
+    );
+    assert.deepEqual(
+      (
+        await editorProcesses(user, root, [
+          code,
+          "/usr/share/code/chrome_crashpad_handler",
+        ])
+      )
+        .filter((pid) => pid >= 20)
+        .sort((a, b) => a - b),
+      [20, 21, 22],
+    );
     assert.ok(profileArgument("/a.b").test("x --user-data-dir=/a.b y"));
     assert.ok(!profileArgument("/a.b").test("--user-data-dir=/aXb"));
     assert.ok(profileArgument("/a").test("--database=/a/Crashpad"));
@@ -476,7 +508,11 @@ function fakeIo(
     },
     archiveEntries: async () => [],
     writeProvider: async () => log.push("provider"),
-    editorProcesses: async () => ownedNow,
+    editorBinaries: async (executable) => [`/resolved/${executable}`],
+    editorProcesses: async (user, proc, binaries) => {
+      log.binaries = binaries;
+      return ownedNow;
+    },
     stopOwned: async () => {
       log.push("stopOwned");
       ownedNow = [];
@@ -514,6 +550,7 @@ test("a host run installs, verifies, drives and waits for the editor to settle",
     });
     assert.deepEqual(run.driven, { driven: true });
     assert.deepEqual(run.survivors, []);
+    assert.deepEqual(log.binaries, ["/resolved/code"]);
     assert.deepEqual(log.slice(0, 4), [
       "install",
       "verify",
@@ -847,6 +884,28 @@ test("process records carry start time, group, title and directory", () =>
     assert.equal((await processRecord(9, p)).cwd, null);
   }));
 
+test("an ELF editor's binaries are its resolved executable and crashpad beside it", () =>
+  scratch(async (root) => {
+    const link = join(root, "bin/node-editor");
+    await mkdir(dirname(link), { recursive: true });
+    await symlink(process.execPath, link);
+    const resolved = await import("node:fs/promises").then(({ realpath }) =>
+      realpath(process.execPath),
+    );
+    assert.deepEqual(await editorBinaries(link), [
+      resolved,
+      join(dirname(resolved), "chrome_crashpad_handler"),
+    ]);
+    // A launcher script names no binary: its Electron is found by pattern.
+    const script = join(root, "bin/code-oss");
+    await writeFile(script, '#!/bin/sh\nexec electron "$@"\n');
+    assert.deepEqual(await editorBinaries(script), []);
+    const unreadable = join(root, "bin/dir");
+    await mkdir(unreadable);
+    assert.deepEqual(await editorBinaries(unreadable), []);
+    await assert.rejects(editorBinaries(join(root, "missing")), /ENOENT/);
+  }));
+
 test("external cleanup signals only revalidated groups under the fixtures", async () => {
   const record = (pid, extra = {}) => ({
     pid,
@@ -889,13 +948,26 @@ test("external cleanup signals only revalidated groups under the fixtures", asyn
       why,
     );
   const gone = await revalidatedCleanup([record(5)], "/fx", {
-    read: async () => record(5, { cwd: "/fx" }),
+    read: async (pid) => (pid === 5 ? record(5, { cwd: "/fx" }) : null),
     kill: () => {
       throw new Error("ESRCH");
     },
     graceMs: 10,
   });
   assert.deepEqual(gone.groups, [50]);
+  // Review F10: never the init group, no group, or the harness's own.
+  for (const [pgid, own] of [
+    [1, 7],
+    [0, 7],
+    [50, 50],
+  ])
+    await assert.rejects(
+      revalidatedCleanup([record(6, { pgid })], "/fx", {
+        read: async (pid) => (pid === 6 ? record(6, { pgid }) : { pgid: own }),
+        kill: () => assert.fail("signalled"),
+      }),
+      new RegExp(`Refusing to signal process group ${pgid}`),
+    );
 });
 
 import { productActivated } from "../../scripts/release/host-vsix.mjs";
@@ -915,4 +987,38 @@ test("product activation is read from the profile's extension-host logs", () =>
       "[info] ExtensionService#_doActivateExtension setu-ts.setu-ts-devtool, startup: false, activationEvent: 'onCommand'\n",
     );
     assert.equal(await productActivated(root), true);
+  }));
+
+import { socketOwner } from "../../scripts/release/host-vsix.mjs";
+
+test("a loopback connection is attributed to the process holding its socket", () =>
+  scratch(async (root) => {
+    const header =
+      "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n";
+    // 127.0.0.1:50000 -> 127.0.0.1:7000 (0x1B58), inode 4242; a listener.
+    await mkdir(join(root, "net"));
+    await writeFile(
+      join(root, "net/tcp"),
+      header +
+        "   0: 0100007F:1B58 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1111 1\n" +
+        "   1: 0100007F:C350 0100007F:1B58 01 00000000:00000000 00:00000000 00000000  1000        0 4242 1\n" +
+        "   2: short line\n",
+    );
+    await mkdir(join(root, "300/fd"), { recursive: true });
+    await symlink("socket:[9999]", join(root, "300/fd/3"));
+    await mkdir(join(root, "301/fd"), { recursive: true });
+    await symlink("socket:[4242]", join(root, "301/fd/7"));
+    await mkdir(join(root, "self"));
+    assert.equal(await socketOwner(50000, 7000, root), 301);
+    // Unknown connections and a closed socket's zero inode have no owner.
+    assert.equal(await socketOwner(50001, 7000, root), null);
+    await writeFile(
+      join(root, "net/tcp6"),
+      header +
+        "   0: 0000000000000000FFFF00000100007F:C351 0000000000000000FFFF00000100007F:1B58 06 00000000:00000000 00:00000000 00000000  1000        0 0 1\n",
+    );
+    assert.equal(await socketOwner(50002, 7000, root), null);
+    assert.equal(await socketOwner(50000, 7000, join(root, "missing")), null);
+    await rm(join(root, "301/fd/7"));
+    assert.equal(await socketOwner(50000, 7000, root), null);
   }));

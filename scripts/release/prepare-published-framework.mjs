@@ -477,7 +477,42 @@ export async function applyOverlay(root, fixtures) {
       await writeFile(path, data);
       written.push({ path: relative(fixtures, path), sha256: sha256(data) });
     }
+  for (const target of OVERLAY_TARGETS) {
+    const path = join(fixtures, target, "setu.config.ts");
+    const data = Buffer.from(approveLabels(await readFile(path, "utf8")));
+    await writeFile(path, data);
+    written.push({ path: relative(fixtures, path), sha256: sha256(data) });
+  }
   return written;
+}
+
+/** The generated lines the label patch replaces; each must appear exactly once. */
+const CONFIG_IMPORT =
+  "import { registerGeneratedRoutes } from './src/controllers/index.ts';";
+const CONFIG_DIAGNOSTICS =
+  "...(devtool?.diagnostics !== undefined ? { diagnostics: devtool.diagnostics } : {}),";
+
+/**
+ * Patches a generated setu.config.ts so the application approves its hostile
+ * route paths as labels. Approval is the application's decision; the entry,
+ * which preflight compares, is untouched. Refuses unless each generated line
+ * appears exactly once.
+ */
+export function approveLabels(config) {
+  for (const line of [CONFIG_IMPORT, CONFIG_DIAGNOSTICS])
+    if (config.split(line).length !== 2)
+      throw new Error(
+        `setu.config.ts does not hold exactly one ${JSON.stringify(line.slice(0, 40))}`,
+      );
+  return config
+    .replace(
+      CONFIG_IMPORT,
+      "import { registerGeneratedRoutes, D04_HOSTILE_ROUTES } from './src/controllers/index.ts';",
+    )
+    .replace(
+      CONFIG_DIAGNOSTICS,
+      "// D04 fixture overlay: the application approves its hostile route labels.\n    ...(devtool?.diagnostics !== undefined\n      ? { diagnostics: { ...devtool.diagnostics, labels: { ...devtool.diagnostics.labels, routes: [...D04_HOSTILE_ROUTES] } } }\n      : {}),",
+    );
 }
 
 /** The source-pin preparation's Deno variants: raw and `deno fmt` output. */

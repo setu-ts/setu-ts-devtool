@@ -249,15 +249,12 @@ exports.activate = (context) => {
  * filtered environment and in a new session, so neither an environment marker
  * nor a process-group signal reaches it; the fresh profile path is unique.
  */
-export async function editorProcesses(userDir, proc = "/proc") {
+export async function editorProcesses(userDir, proc = "/proc", binaries = []) {
   const found = [];
   for (const name of await readdir(proc).catch(() => [])) {
     if (!/^\d+$/.test(name) || Number(name) === process.pid) continue;
     const exe = await readlinkSafe(join(proc, name, "exe"));
-    if (
-      exe === null ||
-      !/\/electron[^/]*\/(?:electron|chrome_crashpad_handler)$/.test(exe)
-    )
+    if (exe === null || !(ELECTRON.test(exe) || binaries.includes(exe)))
       continue;
     // Chromium rewrites a child's arguments into one space-separated title.
     const args = (
@@ -274,11 +271,33 @@ export async function editorProcesses(userDir, proc = "/proc") {
     const parent = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
     if (parent > 1 && !found.includes(parent)) {
       const exe = await readlinkSafe(join(proc, String(parent), "exe"));
-      if (exe !== null && /\/electron[^/]*\/electron$/.test(exe))
+      if (
+        exe !== null &&
+        (/\/electron[^/]*\/electron$/.test(exe) || binaries.includes(exe))
+      )
         found.push(parent);
     }
   }
   return found;
+}
+
+/** An Electron runtime shared by distribution builds such as Arch's Code - OSS. */
+const ELECTRON = /\/electron[^/]*\/(?:electron|chrome_crashpad_handler)$/;
+
+/**
+ * The binaries a product's editor processes run (review F1): the executable
+ * itself when it is a native program (Microsoft VS Code's `code`), with the
+ * crash handler beside it. A launcher script contributes nothing; its Electron
+ * is matched by ELECTRON.
+ */
+export async function editorBinaries(executable) {
+  const resolved = await realpath(executable);
+  const head = await readFile(resolved).then(
+    (data) => data.subarray(0, 4),
+    () => Buffer.alloc(0),
+  );
+  if (!head.equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]))) return [];
+  return [resolved, join(dirname(resolved), "chrome_crashpad_handler")];
 }
 
 /** The run's profile argument, bounded by whitespace, NUL or the end. */
@@ -301,20 +320,29 @@ async function readlinkSafe(path) {
  */
 export async function stopOwned(
   find,
-  { kill = process.kill, graceMs = 5000 } = {},
+  {
+    kill = process.kill,
+    graceMs = 5000,
+    startOf = async (pid) => (await processRecord(pid))?.startTime ?? null,
+  } = {},
 ) {
-  const owned = new Set();
-  const alive = (pid) => {
+  // pid → start time when first found: a reused pid is never signalled
+  // (review F10).
+  const owned = new Map();
+  const alive = async (pid) => {
     try {
       kill(pid, 0);
-      return true;
     } catch {
       return false;
     }
+    return (await startOf(pid)) === owned.get(pid);
   };
   const current = async () => {
-    for (const pid of await find()) owned.add(pid);
-    return [...owned].filter(alive);
+    for (const pid of await find())
+      if (!owned.has(pid)) owned.set(pid, await startOf(pid));
+    const live = [];
+    for (const pid of owned.keys()) if (await alive(pid)) live.push(pid);
+    return live;
   };
   const signal = (pids, sig) => {
     for (const pid of pids)
@@ -477,7 +505,8 @@ export async function hostRun({
     executable,
     editorArgs({ context, dirs, cdpPort, workspace }),
   );
-  const owned = () => ops.editorProcesses(dirs.user);
+  const binaries = await (ops.editorBinaries ?? editorBinaries)(executable);
+  const owned = () => ops.editorProcesses(dirs.user, "/proc", binaries);
   if ((await owned()).length)
     throw new Error("An editor already runs on this profile");
   const editor = ops.startEditor(command, args, env);
@@ -665,6 +694,7 @@ export function hostEvidence({
   detail,
   cleanup,
   validate,
+  bounds = {},
 }) {
   const record = {
     candidateSha256,
@@ -684,7 +714,7 @@ export function hostEvidence({
       arch: process.arch,
     },
     context,
-    bounds: {},
+    bounds,
     cleanup,
     logs: [],
     result,
@@ -801,6 +831,11 @@ export async function revalidatedCleanup(
     live.push(now);
   }
   const groups = [...new Set(live.map((record) => record.pgid))];
+  // Never the init group or this harness's own (review F10).
+  const own = (await read(process.pid))?.pgid;
+  for (const group of groups)
+    if (!(group > 1) || group === own)
+      throw new Error(`Refusing to signal process group ${group}`);
   for (const group of groups)
     try {
       kill(-group, "SIGTERM");
@@ -849,4 +884,39 @@ export async function productActivated(userDir) {
         return true;
     }
   return false;
+}
+
+/**
+ * The process owning one end of a loopback TCP connection: /proc/net/tcp and
+ * tcp6 give the socket inode for (local port, remote port), and each
+ * process's fd table names its socket inodes. Null when no live process holds it.
+ */
+export async function socketOwner(localPort, remotePort, proc = "/proc") {
+  const hex = (port) => port.toString(16).toUpperCase().padStart(4, "0");
+  let inode = null;
+  for (const table of ["net/tcp", "net/tcp6"]) {
+    const text = await readFile(join(proc, table), "utf8").catch(() => "");
+    for (const line of text.split("\n").slice(1)) {
+      const fields = line.trim().split(/\s+/);
+      if (fields.length < 10) continue;
+      if (
+        fields[1].endsWith(`:${hex(localPort)}`) &&
+        fields[2].endsWith(`:${hex(remotePort)}`)
+      )
+        inode = fields[9];
+    }
+    if (inode !== null) break;
+  }
+  if (inode === null || inode === "0") return null;
+  const { readlink } = await import("node:fs/promises");
+  const target = `socket:[${inode}]`;
+  for (const name of await readdir(proc).catch(() => [])) {
+    if (!/^\d+$/.test(name)) continue;
+    for (const fd of await readdir(join(proc, name, "fd")).catch(() => []))
+      if (
+        (await readlink(join(proc, name, "fd", fd)).catch(() => "")) === target
+      )
+        return Number(name);
+  }
+  return null;
 }

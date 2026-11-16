@@ -223,11 +223,22 @@ export function evaluateStress(measure, limits = LIMITS) {
         `settled ${label} is ${Math.round((settled - baseline) / 1048576)} MiB above baseline`,
       );
   }
+  // Every indicator the workload can produce must show (review F5).
+  // Collector drops are the exception: the framework drops an event only on
+  // its own internal failures (a capture exception, an over-long field, an
+  // exhausted sequence), which no request can cause; unit tests cover their
+  // display (maintainer decision, 2026-11-16).
   const quality = measure.quality ?? {};
-  if (!(quality.hostEvicted > 0))
-    problems.push("no host eviction was shown under load");
-  if (!quality.snapshotTruncated && !(quality.clippedNodes > 0))
-    problems.push("no topology clipping was shown at the maxima");
+  for (const [key, label] of [
+    ["frameworkLost", "framework loss"],
+    ["hostEvicted", "host eviction"],
+    ["clippedNodes", "clipped node"],
+    ["clippedEdges", "clipped relationship"],
+    ["clippedEvents", "clipped timeline record"],
+  ])
+    if (!(quality[key] > 0)) problems.push(`no ${label} was shown under load`);
+  if (!quality.snapshotTruncated)
+    problems.push("no snapshot truncation was shown at the maxima");
   if (!measure.burst?.refused)
     problems.push("the 100-message burst was not refused");
   if (!measure.burst?.recovered)
