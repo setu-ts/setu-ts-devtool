@@ -1,128 +1,143 @@
 # Setu-TS Devtool
 
-Local development companion for Setu-TS applications and monorepos.
+Local development diagnostics for [Setu-TS](https://github.com/setu-ts/setu-ts)
+applications: launch a prepared Deno or Node application from your editor, see
+its plugins and routes as a graph, and follow each request through middleware
+and handlers. Diagnostic data stays on your machine, in memory. No account is
+needed, and the extension is free (MIT).
 
-**Status: pre-release.** D01–D03 are implemented and locally verified for the
-Linux scope; no release has been published. The
-[roadmap milestone table](ROADMAP.md#milestones) is the status record and links
-each milestone's evidence.
+**Version 0.0.1, free preview.** It qualifies the Setu-TS 0.12.0 release set:
+`@setu-ts/common`, `@setu-ts/diagnostics-plugin`, `@setu-ts/kernel`,
+`@setu-ts/runtime`, `@setu-ts/testing` and `@setu-ts/cli`, all at 0.12.0. The
+[validation record](https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/d04-validation.md)
+lists what was exercised and how.
 
-The extension discovers prepared projects, explicitly launches a local Deno or
-Node application, pairs, captures bounded diagnostics and stops its owned processes.
-The inspection panel presents a bounded composition graph and request timeline.
+## Supported
 
-The first release is a free desktop extension for VS Code and Code OSS. Its main
-workflow is: select a local project, explicitly launch an instrumented Deno or Node
-application, inspect plugins and routes, and follow request execution through
-middleware and handlers. Diagnostic data stays local and in memory. No account
-is required.
+| Item        | Supported                                                                              |
+| ----------- | -------------------------------------------------------------------------------------- |
+| Editor      | Visual Studio Code 1.138.0 or Code - OSS 1.138.0, desktop                              |
+| System      | Linux x64                                                                              |
+| Workspace   | A trusted, local folder (`file:`)                                                      |
+| Application | Setu-TS 0.12.0 on Deno 2.9.6, or on Node 24 (24.22.1 or later) with npm 11 under `tsx` |
+| Project     | Standalone, or a member of a Setu-TS workspace                                         |
 
-## Planning documents
+Everything else is refused before the extension reads your project or starts
+anything: Restricted Mode, virtual and web workspaces, remote windows
+(Remote-SSH, WSL, containers, Codespaces), Windows and macOS. Bun projects, and
+a Setu-TS workspace nested inside another npm workspace, are refused too. The
+refusal in Remote-SSH, Windows and macOS is unit-tested only; it has not been
+exercised in an installed editor.
 
-- [Product roadmap](ROADMAP.md)
-- [Framework contracts and compatibility gates](docs/framework-compatibility.md)
-- [Extension architecture](docs/architecture.md)
-- [Security model and acceptance matrix](docs/security.md)
-- [Framework addons assessment](docs/framework-addons.md) (historical; predates
-  M98d–n — see the [roadmap's framework baseline](ROADMAP.md#framework-baseline))
+## Install
 
-The architecture and security documents describe the full preview target. See the
-[implementation sequence](plans/README.md) and the
-[D01](plans/d01-foundation.md), [D02](plans/d02-connection.md) and
-[D03](plans/d03-inspection.md) plans for the implemented subset; later security
-acceptance cases remain pending.
-
-## Working alongside the framework
-
-Keep the framework and devtool in separate Git repositories. Open a worktree
-from each in a multi-root editor workspace. Changes to framework APIs belong in
-the framework repository and its own milestone branch. Each devtool
-implementation milestone gets its own branch and keeps its follow-up fixes there
-until merge.
-
-The contract register is pinned to the framework `v0.12.0` release commit
-`5b5d0d0f9f915e90ba9084a47c8e259bbe46897d`. It covers the core M98a–c
-contracts, M98o session renewal, the M126 Node listener, generated development
-entries and credential handoff. Local builds use that exact revision; released-package and VSIX
-compatibility still need separate evidence (D04). The devtool accepts the
-development entry and scripts `cli@0.12.0` generates for a Deno or Node project. See the
-[roadmap's framework baseline](ROADMAP.md#framework-baseline).
-
-## Develop and verify
-
-Use Node 24, npm and Deno 2.9.6. Prepare a clean framework checkout at the
-pin in `scripts/framework-pin.json`; preparation refuses a different or dirty tree. Open this repository in local desktop Code OSS on Linux.
-The measured engine floor is 1.138.0; other editor versions are not qualified yet.
+Download `setu-ts-devtool-0.0.1.vsix` and `setu-ts-devtool-0.0.1.sha256` from
+the [v0.0.1 release](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.1)
+into one folder, check the download, then install it:
 
 ```sh
-npm ci
-npm run prepare:framework -- ../path-to-clean-pinned-framework
-npm run check
-npm run format:check
-npm test
-npm run test:integration
-npm run test:coverage
-npm run build:dev
-npm run test:host
-npm run build
-npm run test:host -- --production
-npm run test:host -- --restricted
+sha256sum -c setu-ts-devtool-0.0.1.sha256
+code --install-extension setu-ts-devtool-0.0.1.vsix
 ```
 
-Host tests require a graphical session and `code-oss` on PATH (or set
-`SETU_TEST_EDITOR` to an editor executable). Each uses isolated profiles and a
-synthetic workspace under `.tmp/`. CI prepares the same pin and runs the non-GUI checks, real Deno integration
-tests and per-file 90% branch/function/line coverage gate.
+For Code - OSS, install with `code-oss --install-extension setu-ts-devtool-0.0.1.vsix`.
+`sha256sum` must print `setu-ts-devtool-0.0.1.vsix: OK`; do not install a file
+that fails the check.
 
-Press F5 to start the development extension host. Open **Setu-TS Projects** in
-Explorer or run **Setu-TS: Refresh Projects**, then select a discovered project.
-Selection does not execute application code. Discovery accepts standalone Deno
-configs importing Setu packages, standalone Node projects whose `package.json`
-depends on a Setu package, and v1 `setu.workspace.json` manifests for Deno or
-Node with members under `apps/<name>`. A folder with a Deno config is a Deno
-project even when it also has a `package.json`. Bun projects are reported as
-unsupported. A discovered `dev` task is only a launch candidate.
+## Prepare a project
 
-For a synthetic preview, the development host's Debug Console can invoke
-`vscode.commands.executeCommand("setuDevtool.sample")` while paused in extension
-code with `vscode` in scope. The command is intentionally absent from the
-production bundle and command palette. Refresh returns to real project discovery.
+The extension launches only projects whose development entry the Setu-TS CLI
+generated. Create one with the devtool enabled, or enable it on an existing
+project:
 
-Run **Setu-TS: Launch** after selecting a prepared project. For a standalone
-project, enter the diagnostics port embedded in its generated `main.dev.ts`.
-Review the native confirmation: a workspace launch starts every member and
-instruments only the selected one. **Setu-TS: Stop Application** stops that whole
-launch. **Setu-TS: Clear Capture** drops retained events without rewinding the
-cursor. Native status separates connection and application state; the inspection
-panel persists no state and is rebuilt from the bounded host capture.
+```sh
+setu new my-app --devtool
+setu devtool enable
+```
 
-Only qualified CLI-generated Deno and Node recipes are accepted. A Node project
-runs its `dev` script through `npm run dev`; its dependencies must already be
-installed, because the extension never runs `npm install`. A project's
-`.npmrc` cannot change the shell, preload code or run `predev`/`postdev`
-scripts during a launch, and a `.npmrc` that selects another package's script
-(`workspace`, `workspaces` and similar) is refused. The extension does not
-enable or migrate projects automatically, capture application output, or attach
-to an existing process. Optional `setuDevtool.denoPath` and `setuDevtool.nodePath` are absolute
-user-level settings. Node must be 24.22.1 or later on the 24 line, with npm 11 in
-the same directory; workspace overrides are ignored. A session renews itself at half of its remaining window while the
-application allows it: generated entries allow 8 hours of awake time. The status
-bar shows how much of that is left. A session that cannot be renewed, or has
-reached its maximum, stops at its deadline; launch again to continue. A failed
-renewal is never retried.
+In a workspace, enable a member with `setu devtool enable <member>`. A project
+whose entry was written by an earlier CLI is refused as stale: run
+`setu devtool enable` again after upgrading to 0.12.0. For a Node project,
+install its dependencies first; the extension never runs `npm install`.
 
-If status says **Cleanup required**, new launches stay blocked. Stop remaining
-application processes manually if necessary and run **Setu-TS: Recheck Cleanup**;
-that action only checks for disappearance. Deliberately detached descendants
-and abrupt host/supervisor death are outside the cleanup guarantee. Diagnostic
-TTL expiring on the server alone does not terminate application processes; the
-extension's deadline stop does.
+## Use
 
-Diagnostics stay in bounded host memory and are cleared on Stop. Credentials
-reach the launched application through its environment, so this is not a
-sandbox against the selected application or other privileged local software.
-No account, billing client, diagnostic upload or VSIX release is included.
+1. Open the project folder and trust it. **Setu-TS Projects** in the Explorer
+   lists what was found; run **Setu-TS: Refresh Projects** to look again.
+2. Run **Setu-TS: Select Project** and pick one. Selecting runs nothing.
+3. Run **Setu-TS: Launch**. For a standalone project, enter the diagnostics
+   port the CLI wrote into its `main.dev.ts`. Read the confirmation: it shows
+   the folder, every member that will start, the instrumented one, the Deno or
+   Node executable and the port. Nothing starts until you choose **Launch**.
+4. Run **Setu-TS: Open Inspection**. The panel shows the composition graph and
+   the request timeline; filter them by literal text and select a record for
+   its details.
+5. **Clear capture** drops what the panel holds; it does not fetch earlier
+   records again. **Stop application** (or **Setu-TS: Stop Application**) ends
+   the whole launch.
+
+**A workspace launch starts every member**, not only the one you selected; only
+the selected member is instrumented. Stop ends all of them.
+
+The connection renews itself while the application allows it. An entry the CLI
+generated allows 8 hours in total; the status bar shows how much is left. A
+connection that reaches its limit stops the launch at the deadline; launch
+again to continue.
+
+If the status bar says **Cleanup required**, the extension could not confirm
+that every process it started has stopped. Stop any that remain, then run
+**Setu-TS: Recheck Cleanup**; new launches are blocked until it succeeds.
+
+The panel's documentation buttons open only these pages:
+[architecture](https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/architecture.md),
+[security](https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/security.md)
+and the
+[framework diagnostics contract](https://github.com/setu-ts/setu-ts/blob/d7a04734be8a4658774c7fe5b5e30297d5103ef3/docs/diagnostics-protocol.md).
+
+## Settings
+
+Both are optional, user-level only; workspace values are ignored.
+
+- `setuDevtool.denoPath`: the absolute path of the Deno executable to use.
+- `setuDevtool.nodePath`: the absolute path of Node 24 (24.22.1 or later); npm
+  11 must be in the same folder.
+
+Without them, the extension looks on your `PATH`, skipping folders inside the
+workspace.
+
+## Privacy and security
+
+Apart from opening a documentation page in your browser when you click one,
+the extension talks only to the application you launched, on a loopback port,
+with a fresh session credential for each launch.
+It keeps diagnostics in memory and clears them on Stop. It does not capture
+application output. The credential reaches the application through its
+environment, so this is not a sandbox against the application you launch or
+against other software running as you. See the
+[security model](https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/security.md).
+
+## Known limitations
+
+- Linux only, with Deno or Node applications; Bun is not supported.
+- One active application per window; no attaching to an already running
+  process, and no automatic restart.
+- No persistence, export, log capture, source navigation, account, telemetry or
+  billing.
+- Streamed response completion is not timed; durations are inclusive elapsed
+  time. Graph edges show declared composition, not observed calls. Identities
+  are local to one application instance.
+- If the editor or its extension host crashes, application processes may keep
+  running and need stopping by hand.
+
+## Uninstall
+
+```sh
+code --uninstall-extension setu-ts.setu-ts-devtool
+```
+
+For Code - OSS, use `code-oss --uninstall-extension setu-ts.setu-ts-devtool`.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Free to use, with no paid tier.
+MIT; see [LICENSE](LICENSE). Contributors: see
+[developing the devtool](https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/development.md).
