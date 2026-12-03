@@ -27,9 +27,12 @@ export const timeouts = {
   live: 180_000,
   ready: 120_000,
   capture: 60_000,
-  link: 15_000,
+  link: 60_000,
   ui: 30_000,
   palette: 400,
+  // How long a palette search may take to list a command (a cold or traced
+  // window can be slow); an absent command is waited for in full.
+  paletteWait: 5000,
   refusal: 1500,
   decline: 500,
   refresh: 1000,
@@ -90,11 +93,20 @@ export async function paletteRows(page, title) {
   const input = page.locator(".quick-input-widget input.input");
   await input.waitFor({ state: "visible", timeout: timeouts.widget });
   await input.fill(">" + title);
-  await sleep(timeouts.palette);
-  const rows = await page
-    .locator(".quick-input-widget .monaco-list-row .label-name")
-    .allInnerTexts();
-  return rows.map((row) => row.trim());
+  const deadline = Date.now() + timeouts.paletteWait;
+  for (;;) {
+    await sleep(timeouts.palette);
+    const rows = (
+      await page
+        .locator(".quick-input-widget .monaco-list-row .label-name")
+        .allInnerTexts()
+    ).map((row) => row.trim());
+    if (rows.includes(title) || Date.now() >= deadline) return rows;
+    // The palette lists commands as of the query's last change: re-enter it,
+    // so a command registered since (a slow, traced start) is listed.
+    await input.fill(">");
+    await input.fill(">" + title);
+  }
 }
 
 /** Runs a product command from the palette; false when the palette lacks it. */
@@ -311,9 +323,30 @@ export async function statusText(page) {
 export async function selectProject(page, label) {
   if (!(await runCommand(page, "refresh")))
     throw new Error("The palette has no Refresh command");
-  await sleep(timeouts.refresh);
-  if (!(await runCommand(page, "select")))
-    throw new Error("The palette has no Select command");
+  // Discovery finishes in the background (slower under a trace): reopen
+  // Select until it lists the project.
+  await until(
+    async () => {
+      await sleep(timeouts.refresh);
+      if (!(await runCommand(page, "select")))
+        throw new Error("The palette has no Select command");
+      const listed = await until(
+        async () => {
+          const rows = (
+            await page
+              .locator(".quick-input-widget .monaco-list-row .label-name")
+              .allInnerTexts()
+          ).map((row) => row.trim());
+          return rows.some((row) => row !== TITLES.select) ? rows : undefined;
+        },
+        { what: "the project list" },
+      );
+      if (listed.includes(label)) return true;
+      await page.keyboard.press("Escape");
+      return undefined;
+    },
+    { timeoutMs: timeouts.ui, what: `${label} in the project list` },
+  );
   await pick(page, label);
 }
 
@@ -406,12 +439,17 @@ export async function inspectWorkflow(page, http, labels = []) {
     );
   });
   evidence.filtered = { term, rows: state.timeline.length };
-  await frame
-    .locator("section:has(h2:text('Request timeline')) ol button")
-    .first()
-    .click();
+  // A live render can replace the row under the click: click again until
+  // the selection holds.
   await until(
-    async () => (await frame.locator("button.selected").count()) === 1,
+    async () => {
+      if ((await frame.locator("button.selected").count()) === 1) return true;
+      await frame
+        .locator("section:has(h2:text('Request timeline')) ol button")
+        .first()
+        .click();
+      return (await frame.locator("button.selected").count()) === 1;
+    },
     { what: "a selected record" },
   );
   evidence.selected = true;
@@ -563,16 +601,33 @@ export async function notifications(page) {
 /** After a restart: no Live session and no inspection panel came back. */
 export async function nothingRestored(page) {
   await sleep(timeouts.restart);
-  // Refresh activates the product; only then would a restore or reattach show.
+  // Refresh activates the product; only then would a restore or reattach
+  // show (review F4). The status item appears only on a session's first
+  // state change, so its absence alone proves nothing: the Select quick pick,
+  // which only the activated product can list, is the proof of activation.
   if (!(await runCommand(page, "refresh")))
     throw new Error("The palette has no Refresh command");
-  const status = await until(
-    async () => (await statusText(page)) ?? undefined,
-    {
-      what: "the product's status after activation",
+  await sleep(timeouts.refresh);
+  if (!(await runCommand(page, "select")))
+    throw new Error("The palette has no Select command");
+  const projects = await until(
+    async () => {
+      const rows = (
+        await page
+          .locator(".quick-input-widget .monaco-list-row .label-name")
+          .allInnerTexts()
+      )
+        .map((row) => row.trim())
+        .filter((row) => row !== TITLES.select);
+      return rows.length ? rows : undefined;
     },
+    { what: "the activated product's project list" },
   );
-  if (status !== "Setu: Idle")
+  await page.keyboard.press("Escape");
+  // Time for an activation-time restore or reattach to surface.
+  await sleep(timeouts.restart);
+  const status = await statusText(page);
+  if (status !== null && status !== "Setu: Idle")
     throw new Error(
       `After restart the status is ${JSON.stringify(status)}, not Idle: restored or reattached`,
     );
@@ -586,7 +641,7 @@ export async function nothingRestored(page) {
   );
   if (panels.some((count) => count > 0))
     throw new Error("The inspection panel was restored");
-  return { status };
+  return { activated: { projects: projects.length }, status };
 }
 
 /**

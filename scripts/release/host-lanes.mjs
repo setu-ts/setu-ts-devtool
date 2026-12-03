@@ -10,6 +10,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { rolesFrom } from "./audit-network.mjs";
 
 export const EVIDENCE = ".tmp/release/d04/evidence";
 export const FIXTURES = ".tmp/release-fixtures";
@@ -89,6 +90,51 @@ export async function closedPorts(ports, portClosed) {
 }
 
 /**
+ * Selection starts nothing (review F8): every port closed, no supervisor
+ * anywhere, and any process working in the fixture is the editor's own
+ * tooling (a language server under the extension host, reached without
+ * passing a supervisor). Anything else in the fixture fails, including a
+ * process reparented away from the editor. Returns the evidence or throws.
+ */
+export function selectionIdle(
+  label,
+  { ports, under, snapshot, extensionHost },
+) {
+  const parent = new Map(snapshot.map((p) => [p.pid, p.ppid]));
+  const supervisors = new Set(rolesFrom(snapshot).supervisors);
+  const tooling = (pid) => {
+    for (
+      let at = parent.get(pid), hops = 0;
+      at !== undefined && hops < 64;
+      at = parent.get(at), hops++
+    ) {
+      if (supervisors.has(at)) return false;
+      if (at === extensionHost) return true;
+    }
+    return false;
+  };
+  const command = (pid) =>
+    `${pid} ${(snapshot.find((p) => p.pid === pid)?.cmdline ?? "").slice(0, 160)}`;
+  const problems = [];
+  const open = Object.entries(ports).filter(([, closed]) => !closed);
+  if (open.length)
+    problems.push(`ports ${open.map(([port]) => port).join(", ")} are open`);
+  if (supervisors.size)
+    problems.push(`a supervisor runs (${[...supervisors].join(", ")})`);
+  const strays = under.filter((pid) => !tooling(pid));
+  if (strays.length)
+    problems.push(
+      `processes in the fixture: ${strays.map(command).join("; ")}`,
+    );
+  if (problems.length) throw new Error(`${label}: ${problems.join("; ")}`);
+  return {
+    ports,
+    supervisors: 0,
+    editorTooling: under.filter(tooling).map(command),
+  };
+}
+
+/**
  * One trusted fixture: restore it, check its ports are free, run the first
  * session and the restart, and verify that nothing of the launch remains
  * after each. Returns the evidence detail; throws on any failed check.
@@ -111,11 +157,30 @@ export async function trustedFixture(name, deps) {
       ports: await closedPorts(ports, deps.portClosed),
       processes: await deps.processesUnder(dir),
     };
-    if (Object.values(state.ports).includes(false) || state.processes.length)
-      throw new Error(`${label}: the launch left ${JSON.stringify(state)}`);
+    if (Object.values(state.ports).includes(false) || state.processes.length) {
+      // Name what was left, so the record says which process it was.
+      const left = await Promise.all(
+        state.processes.map(async (pid) => {
+          const record = await deps.processRecord?.(pid);
+          return record ? `${pid} ${record.cmdline.slice(0, 160)}` : pid;
+        }),
+      );
+      throw new Error(
+        `${label}: the launch left ${JSON.stringify({ ...state, processes: left })}`,
+      );
+    }
     return state;
   };
-  const checks = { idle: (label) => settle(label) };
+  const checks = {
+    idle: (label) => settle(label),
+    selected: async (label, extensionHost) =>
+      selectionIdle(label, {
+        ports: await closedPorts(ports, deps.portClosed),
+        under: await deps.processesUnder(dir),
+        snapshot: await deps.procSnapshot(),
+        extensionHost,
+      }),
+  };
   const first = await deps.hostRun({
     workspace: dir,
     scratch: deps.scratch(`trusted-${name}`),
@@ -650,14 +715,29 @@ export async function egressFixture(name, deps) {
       problems.push(`violations ${JSON.stringify(traffic.violations)}`);
     // Every proxy connection must be attributed to a process, and none may
     // be the product's (review F3); the editor platform's own are recorded.
+    // A connection abandoned before /proc could name its socket is attributed
+    // by the trace instead: strace follows the whole editor tree, so each
+    // such hit must be matched by a traced connect() to the proxy port from
+    // the platform (the product's would be a violation above).
+    const traced = traffic.platformProxy
+      .filter(({ port }) => port === proxy.port)
+      .reduce((sum, { count }) => sum + count, 0);
+    const named = proxy.hits.filter(
+      ({ pid }) => pid !== null && (roles.get(pid) ?? "editor") === "editor",
+    ).length;
+    let fromTrace = Math.max(0, traced - named);
     for (const hit of proxy.hits) {
-      const role = hit.pid === null ? null : (roles.get(hit.pid) ?? "editor");
+      let role = hit.pid === null ? null : (roles.get(hit.pid) ?? "editor");
+      if (role === null && fromTrace > 0) {
+        fromTrace--;
+        role = "editor (by trace)";
+      }
       hit.role = role;
       if (role === null)
         problems.push(
-          `an unattributed proxy connection (${hit.request ?? "no request"})`,
+          `an unattributed proxy connection (${hit.request ?? "no request"}; hits ${JSON.stringify(proxy.hits)}, ${traced} traced platform connects to port ${proxy.port})`,
         );
-      else if (role !== "editor")
+      else if (!role.startsWith("editor"))
         problems.push(
           `the ${role} used the proxy (${hit.request ?? "no request"})`,
         );
@@ -1018,6 +1098,8 @@ async function main() {
         : {}),
     };
     const fixtureDeps = {
+      processRecord: host.processRecord,
+      procSnapshot: () => host.procSnapshot(),
       restoreFixture: (fixture) =>
         host.restoreFixture(
           resolve(root, FIXTURES),
@@ -1221,8 +1303,11 @@ async function main() {
                           attachAnd(async (page) => {
                             await drive.selectProject(page, fixture.label);
                             // Selection starts nothing (review F8).
-                            const afterSelect =
-                              await checks.idle("after Select");
+                            const afterSelect = await checks.selected(
+                              "after Select",
+                              (await host.extensionHost(await session.owned()))
+                                ?.pid ?? null,
+                            );
                             const scope = await drive.launchSelected(
                               page,
                               fixture,

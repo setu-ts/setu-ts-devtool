@@ -492,7 +492,10 @@ export async function hostRun({
       join(dirs.user, "User/settings.json"),
       JSON.stringify(profileSettings(context), null, 2),
     );
-    ops.installVsix(executable, vsix, dirs, env);
+    // The editor CLI's install runs outside any trace, so it gets no proxy
+    // variables: its own proxy connection would reach the egress canary
+    // unattributed. Every canary hit then comes from the traced editor.
+    ops.installVsix(executable, vsix, dirs, editorEnvironment(env, {}));
   }
   const installed = await realpath(
     await ops.verifyInstalled(

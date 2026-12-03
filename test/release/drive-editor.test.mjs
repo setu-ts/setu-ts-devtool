@@ -37,6 +37,7 @@ Object.assign(timeouts, {
   link: 200,
   ui: 600,
   palette: 1,
+  paletteWait: 50,
   refusal: 1,
   decline: 1,
   refresh: 1,
@@ -378,7 +379,10 @@ test("the workflow fails on a missing capture, empty graph or restored records",
 test("the restart workflow: nothing restored, explicit relaunch, Stop from the panel", async () => {
   const { ui, http } = product({ captureReady: true });
   const evidence = await restartWorkflow(ui, fixture, http);
-  assert.deepEqual(evidence.atStart, { status: "Setu: Idle" });
+  assert.deepEqual(evidence.atStart, {
+    activated: { projects: 2 },
+    status: "Setu: Idle",
+  });
   assert.ok(evidence.relaunched >= 2);
   assert.equal(evidence.statusAfterStop, "Setu: Idle");
   const live = product({ status: "Setu: Live" });
@@ -489,7 +493,20 @@ test("notifications and the nothing-restored check", async () => {
   const { ui } = product();
   ui.notifications.push("x".repeat(400));
   assert.equal((await notifications(ui))[0].length, 300);
-  assert.deepEqual(await nothingRestored(ui), { status: "Setu: Idle" });
+  assert.deepEqual(await nothingRestored(ui), {
+    activated: { projects: 2 },
+    status: "Setu: Idle",
+  });
+  // Review F4: no status item after activation is nothing restored.
+  ui.status = null;
+  assert.deepEqual((await nothingRestored(ui)).status, null);
+  // Without the activated product's project list nothing is proven.
+  const inactive = product({ projects: [] });
+  inactive.ui.status = null;
+  await assert.rejects(
+    nothingRestored(inactive.ui),
+    /the activated product's project list/,
+  );
   ui.status = "Setu: Live";
   await assert.rejects(nothingRestored(ui), /restored or reattached/);
   ui.status = "Setu: Idle";
@@ -706,4 +723,39 @@ test("a failed stress run stops its frame probe", async () => {
     /the unfiltered panel after the load/,
   );
   assert.equal(globalThis.__setuFrames, null);
+});
+
+test("a command registered after the query is found by re-entering it", async () => {
+  const { ui } = product();
+  const refresh = ui.commands[TITLES.refresh];
+  delete ui.commands[TITLES.refresh];
+  setTimeout(() => (ui.commands[TITLES.refresh] = refresh), 20);
+  assert.equal(await runCommand(ui, "refresh"), true);
+  // An absent command is waited for in full, then reported absent.
+  delete ui.commands[TITLES.refresh];
+  const started = Date.now();
+  assert.equal(await runCommand(ui, "refresh"), false);
+  assert.ok(Date.now() - started >= timeouts.paletteWait);
+});
+
+test("Select is reopened until discovery lists the project", async () => {
+  const options = { projects: ["other"] };
+  const { ui } = product(options);
+  setTimeout(() => (options.projects = ["other", "d04-deno"]), 30);
+  await selectProject(ui, "d04-deno");
+  assert.equal(ui.selected, "d04-deno");
+  await assert.rejects(
+    selectProject(product({ projects: ["other"] }).ui, "d04-deno"),
+    /d04-deno in the project list/,
+  );
+});
+
+test("a lost row click is repeated until the selection holds", async () => {
+  const { ui, capture, http } = product();
+  await selectProject(ui, "d04-deno");
+  await launchSelected(ui, fixture);
+  capture.loseClicks = 2;
+  const evidence = await inspectWorkflow(ui, http);
+  assert.equal(evidence.selected, true);
+  assert.equal(capture.loseClicks, 0);
 });

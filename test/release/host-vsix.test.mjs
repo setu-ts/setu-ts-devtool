@@ -500,7 +500,10 @@ function fakeIo(
   const log = [];
   let ownedNow = [...owned];
   const io = {
-    installVsix: () => log.push("install"),
+    installVsix: (executable, vsix, dirs, env) => {
+      log.push("install");
+      log.installEnv = env;
+    },
     verifyInstalled: async (extensions) => {
       log.push("verify");
       await mkdir(join(extensions, "p"), { recursive: true });
@@ -518,11 +521,14 @@ function fakeIo(
       ownedNow = [];
       return [];
     },
-    startEditor: () => ({
-      exit: never ? new Promise(() => {}) : Promise.resolve(exit),
-      log: () => "editor log",
-      stop: (signal) => log.push(`stop:${signal}`),
-    }),
+    startEditor: (command, args, env) => (
+      (log.editorEnv = env),
+      {
+        exit: never ? new Promise(() => {}) : Promise.resolve(exit),
+        log: () => "editor log",
+        stop: (signal) => log.push(`stop:${signal}`),
+      }
+    ),
   };
   const drive = async (session) => {
     log.push(`drive:${session.cdpPort}`);
@@ -546,9 +552,14 @@ test("a host run installs, verifies, drives and waits for the editor to settle",
       cdpPort: 9,
       drive,
       io,
+      extraEnv: { HTTPS_PROXY: "http://127.0.0.1:7", PORT: "1" },
       waits: { exitMs: 100, settleMs: 1000, pollMs: 10 },
     });
     assert.deepEqual(run.driven, { driven: true });
+    // The untraced install gets no proxy; the traced editor does.
+    assert.equal(log.editorEnv.HTTPS_PROXY, "http://127.0.0.1:7");
+    assert.equal(log.installEnv.HTTPS_PROXY, undefined);
+    assert.equal(log.installEnv.PORT, "1");
     assert.deepEqual(run.survivors, []);
     assert.deepEqual(log.binaries, ["/resolved/code"]);
     assert.deepEqual(log.slice(0, 4), [

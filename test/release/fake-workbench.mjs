@@ -137,7 +137,8 @@ export class FakeWorkbench {
   rows() {
     if (this.palette) {
       const query = this.palette.query.replace(/^>/, "").toLowerCase();
-      return Object.keys(this.commands)
+      // Like the real palette, results are computed when the query changes.
+      return (this.palette.listed ?? Object.keys(this.commands))
         .filter((title) => title.toLowerCase().includes(query))
         .map((title) => ({
           text: title,
@@ -169,8 +170,10 @@ export class FakeWorkbench {
           ),
           {
             fill: async (value) => {
-              if (this.palette) this.palette.query = value;
-              else if (this.input) this.input.value = value;
+              if (this.palette) {
+                this.palette.query = value;
+                this.palette.listed = Object.keys(this.commands);
+              } else if (this.input) this.input.value = value;
             },
             value: () => this.input?.value ?? this.palette?.query ?? "",
           },
@@ -278,7 +281,11 @@ export class FakePanel {
         return new Locator(() =>
           this.shown().map((text, index) => ({
             text,
-            click: async () => (this.selected = index),
+            // A live render can replace the row under a click (loseClicks).
+            click: async () => {
+              if (this.loseClicks > 0) this.loseClicks--;
+              else this.selected = index;
+            },
           })),
         );
       case "ul.graph-list button":

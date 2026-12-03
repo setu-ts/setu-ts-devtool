@@ -28,6 +28,7 @@ import {
   parseArgs,
   refusalControl,
   restrictedLane,
+  selectionIdle,
   trustedFixture,
   virtualLane,
   writeEvidence,
@@ -528,7 +529,7 @@ test("the egress lane fails on product proxy use, webview escapes or a missing h
           ],
         }),
       ),
-      /the application used the proxy \(CONNECT example.com:443\); an unattributed proxy connection \(no request\)/,
+      /the application used the proxy \(CONNECT example.com:443\); an unattributed proxy connection \(no request; hits .*, 0 traced platform connects to port 7000\)/,
     );
     // A thread spawned after the last snapshot is attributed from the trace.
     const spawned = await egressFixture(
@@ -896,4 +897,143 @@ test("measured bounds summarize the stress and egress runs", () => {
     { extensionHostConnections: 31, violations: 0 },
   );
   assert.deepEqual(measuredBounds("trusted", { any: 1 }), {});
+});
+
+test("an abandoned proxy connection is attributed by a traced platform connect", () =>
+  scratch(async (root) => {
+    // Task 30 is outside both roles: the editor platform. Its connect() to
+    // the proxy covers one hit /proc could not name.
+    const platform = (probes) =>
+      `30 connect(2, {sa_family=AF_INET, sin_port=htons(${probes[0].port}), sin_addr=inet_addr("127.0.0.1")}, 16) = -1 EINPROGRESS (Operation now in progress)`;
+    const passed = await egressFixture(
+      "d04-deno",
+      egressDeps(root, {
+        trace: (probes) => [diag, platform(probes)].join("\n"),
+        hostile: blocked,
+        snapshot: SNAPSHOT,
+        hits: [{ request: null, pid: null }],
+      }),
+    );
+    assert.deepEqual(passed.proxyRequests, [
+      { request: "no request", pid: null, role: "editor (by trace)" },
+    ]);
+    // A connect already named through /proc does not cover a second hit.
+    await assert.rejects(
+      egressFixture(
+        "d04-deno",
+        egressDeps(root, {
+          trace: (probes) => [diag, platform(probes)].join("\n"),
+          hostile: blocked,
+          snapshot: SNAPSHOT,
+          hits: [
+            { request: "CONNECT a:443", pid: 5 },
+            { request: null, pid: null },
+          ],
+        }),
+      ),
+      /an unattributed proxy connection \(no request; hits .*, 1 traced platform connects/,
+    );
+  }));
+
+test("selection starts nothing; editor tooling in the fixture is recorded", () => {
+  const snapshot = [
+    { pid: 10, ppid: 1, cmdline: "electron --type=utility", tids: [10] },
+    {
+      pid: 11,
+      ppid: 10,
+      cmdline: "electron jsonServerMain --node-ipc",
+      tids: [11],
+    },
+    { pid: 12, ppid: 11, cmdline: "helper", tids: [12] },
+    { pid: 40, ppid: 1, cmdline: "deno run main.ts", tids: [40] },
+  ];
+  const closed = { 49191: true, 45000: true };
+  assert.deepEqual(
+    selectionIdle("after Select", {
+      ports: closed,
+      under: [11, 12],
+      snapshot,
+      extensionHost: 10,
+    }),
+    {
+      ports: closed,
+      supervisors: 0,
+      editorTooling: ["11 electron jsonServerMain --node-ipc", "12 helper"],
+    },
+  );
+  // A process reparented away from the editor, an open port, a supervisor
+  // (and anything under it), or no identified host all fail.
+  assert.throws(
+    () =>
+      selectionIdle("after Select", {
+        ports: { ...closed, 49191: false },
+        under: [40],
+        snapshot,
+        extensionHost: 10,
+      }),
+    /after Select: ports 49191 are open; processes in the fixture: 40 deno run main.ts/,
+  );
+  const launched = [
+    ...snapshot,
+    { pid: 20, ppid: 10, cmdline: "node /x/dist/supervisor.mjs", tids: [20] },
+    { pid: 21, ppid: 20, cmdline: "deno run main.dev.ts", tids: [21] },
+  ];
+  assert.throws(
+    () =>
+      selectionIdle("after Select", {
+        ports: closed,
+        under: [21],
+        snapshot: launched,
+        extensionHost: 10,
+      }),
+    /a supervisor runs \(20\); processes in the fixture: 21 deno run main\.dev\.ts/,
+  );
+  assert.throws(
+    () =>
+      selectionIdle("after Select", {
+        ports: closed,
+        under: [11, 99],
+        snapshot,
+        extensionHost: null,
+      }),
+    /processes in the fixture: 11 electron jsonServerMain --node-ipc; 99 $/,
+  );
+  // A parent cycle cannot hang the walk.
+  assert.throws(
+    () =>
+      selectionIdle("x", {
+        ports: closed,
+        under: [50],
+        snapshot: [
+          { pid: 50, ppid: 51, cmdline: "a", tids: [] },
+          { pid: 51, ppid: 50, cmdline: "b", tids: [] },
+        ],
+        extensionHost: 10,
+      }),
+    /processes in the fixture: 50 a/,
+  );
+});
+
+test("the trusted lane's Select check sees the fixture's processes and ports", async () => {
+  const deps = trustedDeps({ processes: [] });
+  let seen;
+  deps.procSnapshot = async () => [];
+  deps.driveFirst = async (session, fixture, http, checks) => {
+    seen = await checks.selected("after Select", 10);
+    return { applicationRecords: [{ pid: 10, startTime: "1" }] };
+  };
+  await trustedFixture("d04-deno", deps);
+  assert.deepEqual(seen, {
+    ports: { 49191: true, 45000: true },
+    supervisors: 0,
+    editorTooling: [],
+  });
+  // A leftover process is named in the cleanup failure.
+  const left = trustedDeps({ processes: [7, 8] });
+  left.processRecord = async (pid) =>
+    pid === 7 ? { cmdline: "deno run main.ts" } : null;
+  await assert.rejects(
+    trustedFixture("d04-deno", left),
+    /"processes":\["7 deno run main.ts",8\]/,
+  );
 });
