@@ -179,3 +179,67 @@ and stress were judged from their records and the code; reproducibility and
 published preparation were not re-run; F1's effect on Microsoft VS Code is from
 reading the code. Evidence records are unsigned JSON whose integrity depends on
 whoever runs the harness.
+
+### Author's resolution — 2026-12-03
+
+Not a review: the author's response, for the next independent review to
+verify. Fixes in `5857912` and `bc8c2f3`; new candidate
+`21bbdbbf63d0b4e6999938abc8ffc39aa987d5dc2526bec04ee64cf7e8dd60cc` (F9 changes
+the bundle and the README). Every Code - OSS lane passes against it from
+`bc8c2f3`; see [d04-validation.md](d04-validation.md).
+
+- **F1 — fixed, unproven on Microsoft VS Code.** Each lane compares the
+  running editor's `appName` with the product named on the command line and
+  records `buildKey`; editor ownership also matches the product's own resolved
+  ELF executable and its `chrome_crashpad_handler`, not only an Electron path.
+  Unit-tested with Microsoft VS Code's process layout; no Microsoft VS Code is
+  installed here.
+- **F2 — fixed.** Each row's record must name the row's product, context and
+  editor identity with complete versions; the checker hashes the archive and
+  requires the `.sha256` file to agree; two products reporting one build fail.
+  The copied-records attack is a unit test.
+- **F3 — fixed.** Each proxy-canary connection is attributed while open to the
+  process holding its socket; the product's fails, an unattributed one fails.
+  Threads are grouped from the trace's own `clone`/`fork` calls. The real
+  editor showed two more facts: the editor CLI's `--install-extension`, which
+  runs untraced, opens an empty proxy connection of its own (reproduced alone),
+  so the install now gets no proxy variables; and Chromium can abandon a
+  connection before `/proc` names it, so such a hit passes only when a traced
+  platform `connect()` to the proxy port accounts for it, one for one.
+- **F4 — fixed, differently than first written.** The status item appears
+  only on a session's first state change, so after activation it may be
+  absent. Each restart and reopen runs Refresh, then requires the Select quick
+  pick's project list (only the activated product can show it), then no status
+  item or exactly "Setu: Idle", and no panel.
+- **F5 — fixed, with one maintainer-approved exception.** The gate requires
+  framework loss, host evictions, snapshot truncation and clipped nodes,
+  relationships and timeline records; a 64-plugin overlay produces the
+  clipping, and quality is read only from a full unfiltered page. Collector
+  drops stay zero: the framework drops only on its own internal failures,
+  which no request can cause; unit tests cover their display.
+- **F6 — fixed.** The fixture overlay patches the generated `setu.config.ts`
+  to approve its hostile route paths as labels (the entry, which preflight
+  compares, is untouched); the trusted lanes see each shown as literal text
+  with no script, image or global effect.
+- **F7 — fixed.** The restart session launches against an occupied
+  diagnostics port and records "Setu: Failed" with the neutral Setu-TS message
+  on both runtimes.
+- **F8 — fixed.** After Select every port is closed, no supervisor runs, and
+  any process working in the fixture must be editor tooling under the
+  extension host (the JSON language server, in practice); it is recorded.
+- **F9 — fixed.** The link is pinned at `5b5d0d0f` (v0.12.0); the README says
+  WSL, containers and Codespaces are unit-tested only.
+- **F10 — fixed.** `stopOwned` rechecks start times; `revalidatedCleanup`
+  refuses group 1 or below and the harness's own; trusted lanes require every
+  application process recorded while Live to be gone; each run takes a free
+  CDP port.
+- **F11 — partly.** Records carry measured bounds and the editor runtime; the
+  record's file count is corrected. Unchanged: lane wiring stays outside
+  coverage; refusal records still come from the preparation run; evidence
+  holds absolute paths and must be sanitized before any upload.
+
+Also found on the real editor and fixed in the harness: the palette lists
+commands as of the query's last change (now re-entered while polling); Select
+can open before discovery finishes (now reopened until the project is listed);
+a live render can swallow a row click (now repeated); a stress run that failed
+left its frame probe running.

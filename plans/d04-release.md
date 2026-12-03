@@ -706,7 +706,18 @@ a separate, explicitly authorized action.
 6. Run every required editor/context row, write `docs/d04-validation.md`, and
    obtain an independent security review of the exact candidate VSIX SHA-256.
    The reviewer re-runs the audit and one installed workflow and validates the
-   full S01–S18 ledger.
+   full S01–S18 ledger. First pass 2026-11-16: the review approved candidate
+   `2a4d9b6f` with findings F1–F11 for Code - OSS only. The maintainer chose
+   to fix F9 in a new candidate and to gate the stress lane on every quality
+   indicator, with collector drops as the one exception. Second pass
+   2026-12-03: the findings are fixed (`5857912`, `bc8c2f3`), the new
+   candidate `21bbdbbf` audits clean and reproduces, and every Code - OSS lane
+   passes against it; the author's resolution is in the review record. Running
+   the fixes on the real editor exposed three wrong assumptions, each now
+   corrected: no status item before a session's first state change, the
+   editor's JSON language server in the workspace, and the untraced CLI
+   install's own proxy connection. Remaining: the renewed review and the
+   Microsoft VS Code rows.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive
