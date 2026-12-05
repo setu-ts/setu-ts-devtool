@@ -731,7 +731,12 @@ a separate, explicitly authorized action.
    other commands, so the project list is read only under the Select quick
    pick's placeholder; and it starts login shells and language servers in the
    workspace, recorded as editor tooling. The Agents (Grok Build) window is not
-   qualified.
+   qualified. Its restricted window raises Cursor's own trust prompt (declined
+   by exact text), its product trusts `github.com` (no link dialog, derived
+   from the running editor), and it stays up after its last window (recorded,
+   not failed). Candidate `7490640f` audits clean, reproduces at `fecd07f`,
+   and every Code - OSS and Cursor row passes: 24 pass, 0 fail, 0 open.
+   Remaining: the renewed independent review.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive

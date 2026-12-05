@@ -238,6 +238,20 @@ the bundle and the README). Every Code - OSS lane passes against it from
   coverage; refusal records still come from the preparation run; evidence
   holds absolute paths and must be sanitized before any upload.
 
+**2026-12-05 — second product.** The maintainer replaced Microsoft VS Code
+with Cursor 3.32.24 (VS Code 1.147.0 base). That exercises F1 and F2 on a
+second, distinct build: Cursor identifies as "Cursor", reports its own
+`buildKey`, and its processes are owned by the profile argument and parentage.
+New candidate `7490640f3dc33b813682fd6d11dbb06c66e3de7a942d66360f39895881d32260`
+(the README changed); every Code - OSS and Cursor row passes from `fecd07f`,
+24 pass, 0 fail, 0 open. Cursor-specific facts for the reviewer: it runs with
+its own `--classic` and `--skip-onboarding`; it stays up after its last
+window, recorded and not failed, while the product's own processes and ports
+must still be gone; it raises its own trust prompt in Restricted Mode, which
+the driver declines by exact text and records; its product trusts
+`github.com`, so the documentation link opens without a dialog, which the lane
+derives from the running editor rather than from the product's name.
+
 Also found on the real editor and fixed in the harness: the palette lists
 commands as of the query's last change (now re-entered while polling); Select
 can open before discovery finishes (now reopened until the project is listed);
