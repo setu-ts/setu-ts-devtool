@@ -20,8 +20,8 @@ reload/deactivation cleanup; and no account, analytics, capture persistence,
 remote attachment, source inspection, application-output capture, or automatic
 launch/restart.
 
-The first support claim is **Linux x64 desktop VS Code 1.138.0 and Code OSS
-1.138.0, local `file:` workspaces, and Setu-TS 0.12.0 applications on Deno 2.9.6
+The first support claim is **Linux x64 desktop Code OSS 1.138.0 and Cursor
+3.32.24 (VS Code 1.147.0 base) in its editor window, local `file:` workspaces, and Setu-TS 0.12.0 applications on Deno 2.9.6
 or on Node 24 (from 24.22.1) with npm 11 under `tsx`**, standalone or as a
 workspace member. Bun projects, and a Setu-TS workspace nested inside another
 npm workspace, are refused. Browser, remote/SSH/WSL/container/Codespaces,
@@ -55,7 +55,8 @@ that reach the launch"). Since `v0.9.0` the framework publishes only to npm.
 | npm                           | `11.19.1`        | Bundled with that Node; runs the Node fixtures' `dev` script and installs their locks |
 | `tsx`                         | `4.23.15`        | Node fixtures' TypeScript runner, at the framework lock's version (_develop_)         |
 | Deno                          | `2.9.6`          | Inspected Deno application runtime                                                    |
-| VS Code / Code OSS            | `1.138.0`        | Independently identified installed-extension hosts                                    |
+| Code OSS                      | `1.138.0`        | Independently identified installed-extension host                                     |
+| Cursor                        | `3.32.24`        | Independently identified installed-extension host (VS Code `1.147.0` base)            |
 
 `scripts/framework-release.json` commits exactly those package names, versions,
 the source commit and the Node, npm, tsx and Deno versions. `package-lock.json`
@@ -109,13 +110,13 @@ for the pin-move commit (`AGENTS.md`: credentials and process ownership).
 | Can start now                          | Deterministic staging/ZIP canonicalization, archive auditor, release-script unit tests, installed-host orchestration, fixture overlay, acceptance-ledger format, local D01–D03 regression lane |
 | Blocked on the `v0.12.0` release       | The pin move and catalog regeneration, published preparation, release build, reproducibility proof, exact VSIX digest, installed launch/pairing and S17 helper-provenance evidence             |
 | Available locally after implementation | Linux Code OSS installed trusted/restricted/virtual workflow, Linux crash/stress/egress exercises                                                                                              |
-| Needs another installed product        | Microsoft VS Code Linux matrix; `/usr/bin/code` and `/usr/bin/code-oss` currently identify the same Code OSS build and count once                                                              |
+| Needs another installed product        | Cursor Linux matrix (installed 2026-12-03); a product reporting the Code OSS build counts once                                                                                                 |
 | Optional, when an environment exists   | Real Remote-SSH window; Windows and macOS installed refusal runs (not release gates; see the refusal matrix)                                                                                   |
 | Remains blocked after Linux release    | Windows/macOS support, Marketplace publication, crash-proof cleanup, remote/browser/virtual support, and Bun applications                                                                      |
 
 Missing published or environment evidence is a failed/open gate, never a skip.
 D04 cannot declare the Linux preview releasable while a required refusal,
-published-provenance, VS Code, or Code OSS row is open.
+published-provenance, Code OSS or Cursor row is open.
 
 ## Build and provenance design
 
@@ -346,7 +347,7 @@ proved by the existing context-gate unit tests (`env.remoteName` and
 exercised installed" until a real run exists, and the README says so. A real
 run, when a machine or runner is available, replaces that wording.
 
-Absence of the real web, restricted, virtual, VS Code or Code OSS result
+Absence of the real web, restricted, virtual, Code OSS or Cursor result
 blocks D04 release qualification. Unit context doubles remain regression tests,
 not substitutes.
 
@@ -471,7 +472,7 @@ coverage, normal coverage, release build, two-extraction reproducibility and
 archive audit. It fails while the pin, `framework-release.json` or a lock is out
 of step with `0.12.0`; it is never conditionally skipped. The separately triggered
 `release-qualification.yml` uses pinned actions and named self-hosted labels for
-Linux VS Code and Linux Code OSS; the optional Remote-SSH, Windows and macOS
+Linux Code OSS and Linux Cursor; the optional Remote-SSH, Windows and macOS
 jobs exist but do not gate. Until such runners exist, the required rows are run
 locally with the same commands and the evidence is recorded identically. Raw
 `.tmp` evidence is uploaded only after sanitization.
@@ -717,7 +718,20 @@ a separate, explicitly authorized action.
    corrected: no status item before a session's first state change, the
    editor's JSON language server in the workspace, and the untraced CLI
    install's own proxy connection. Remaining: the renewed review and the
-   Microsoft VS Code rows.
+   Microsoft VS Code rows. Then, 2026-12-05, the maintainer replaced Microsoft
+   VS Code with Cursor as the second product ("only Code OSS and Grok Build";
+   Grok Build is Cursor's own AI front end, and the installed `cursor-bin`
+   3.32.24 is the editor). The README changes, so the candidate changes.
+   Cursor needed its own launch options and harness facts: `--classic` (a
+   relaunched profile can open the Agents window), `--skip-onboarding` (the
+   Grok Build sign-in screen covers the editor window otherwise; no account is
+   used); its renderers keep the zygote's command line, so the runtime is
+   identified from the main process's entry script; its panel DOM is replaced
+   continuously, so panel clicks dispatch the event; its fuzzy palette lists
+   other commands, so the project list is read only under the Select quick
+   pick's placeholder; and it starts login shells and language servers in the
+   workspace, recorded as editor tooling. The Agents (Grok Build) window is not
+   qualified.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive
@@ -731,7 +745,7 @@ a separate, explicitly authorized action.
    with it the candidate.
 
 D04 is complete only when the exact release set resolves from npm; both clean
-builds match; package audit passes; identified Linux VS Code and Code OSS
+builds match; package audit passes; identified Linux Code OSS and Cursor
 installed workflows pass; every required refusal context has real evidence and
 every optional one is marked unit-tested only; all required
 S01–S18 rows have a non-open disposition; normal/release coverage passes; and

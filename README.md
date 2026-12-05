@@ -16,7 +16,7 @@ lists what was exercised and how.
 
 | Item        | Supported                                                                              |
 | ----------- | -------------------------------------------------------------------------------------- |
-| Editor      | Visual Studio Code 1.138.0 or Code - OSS 1.138.0, desktop                              |
+| Editor      | Code - OSS 1.138.0, or Cursor 3.32.24 (VS Code 1.147.0) in its editor window; desktop  |
 | System      | Linux x64                                                                              |
 | Workspace   | A trusted, local folder (`file:`)                                                      |
 | Application | Setu-TS 0.12.0 on Deno 2.9.6, or on Node 24 (24.22.1 or later) with npm 11 under `tsx` |
@@ -28,7 +28,8 @@ anything: Restricted Mode, virtual and web workspaces, remote windows
 a Setu-TS workspace nested inside another npm workspace, are refused too. The
 refusal in remote windows (Remote-SSH, WSL, containers, Codespaces), Windows
 and macOS is unit-tested only; it has not been exercised in an installed
-editor.
+editor. Microsoft Visual Studio Code and Cursor's Agents (Grok Build) window
+have not been tested.
 
 ## Install
 
@@ -38,10 +39,10 @@ into one folder, check the download, then install it:
 
 ```sh
 sha256sum -c setu-ts-devtool-0.0.1.sha256
-code --install-extension setu-ts-devtool-0.0.1.vsix
+code-oss --install-extension setu-ts-devtool-0.0.1.vsix
 ```
 
-For Code - OSS, install with `code-oss --install-extension setu-ts-devtool-0.0.1.vsix`.
+For Cursor, install with `cursor --install-extension setu-ts-devtool-0.0.1.vsix`.
 `sha256sum` must print `setu-ts-devtool-0.0.1.vsix: OK`; do not install a file
 that fails the check.
 
@@ -127,16 +128,18 @@ against other software running as you. See the
 - Streamed response completion is not timed; durations are inclusive elapsed
   time. Graph edges show declared composition, not observed calls. Identities
   are local to one application instance.
+- In Cursor, closing the window does not quit the editor (it stays up for its
+  agents); the application still stops when the window closes.
 - If the editor or its extension host crashes, application processes may keep
   running and need stopping by hand.
 
 ## Uninstall
 
 ```sh
-code --uninstall-extension setu-ts.setu-ts-devtool
+code-oss --uninstall-extension setu-ts.setu-ts-devtool
 ```
 
-For Code - OSS, use `code-oss --uninstall-extension setu-ts.setu-ts-devtool`.
+For Cursor, use `cursor --uninstall-extension setu-ts.setu-ts-devtool`.
 
 ## License
 
