@@ -19,14 +19,25 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const ID = "setu-ts.setu-ts-devtool";
 export const VERSION = "0.0.1";
 export const PRODUCTS = {
-  "code-oss": { appName: "Code - OSS" },
-  vscode: { appName: "Visual Studio Code" },
+  "code-oss": { appName: "Code - OSS", args: [] },
+  // Cursor can reopen a profile in its Agents (Grok Build) window, and its
+  // onboarding covers the editor window with a Grok Build sign-in screen.
+  // Its own --classic opens the editor window, where extensions, the status
+  // bar, notifications and the panel live; --skip-onboarding is the switch
+  // its onboarding checks first. No account is used.
+  // It also stays up after its last window closes (a profile without the
+  // extension does the same, 2026-12-05).
+  cursor: {
+    appName: "Cursor",
+    args: ["--classic", "--skip-onboarding"],
+    keepsRunning: true,
+  },
 };
 export const CONTEXTS = ["trusted", "restricted", "virtual"];
 /** The virtual-workspace scheme the provider extension serves. */
@@ -102,8 +113,15 @@ export function profileSettings(context) {
 }
 
 /** The editor's arguments for one context; never --disable-extensions. */
-export function editorArgs({ context, dirs, cdpPort, workspace }) {
+export function editorArgs({
+  context,
+  dirs,
+  cdpPort,
+  workspace,
+  productArgs = [],
+}) {
   return [
+    ...productArgs,
     "--new-window",
     "--wait",
     "--skip-welcome",
@@ -466,6 +484,7 @@ export async function hostRun({
   scratch,
   cdpPort,
   extraEnv = {},
+  productArgs = [],
   drive,
   readEntries,
   timeoutMs = 600_000,
@@ -506,7 +525,7 @@ export async function hostRun({
   if (context === "virtual") await ops.writeProvider(dirs.provider);
   const [command, args] = wrap(
     executable,
-    editorArgs({ context, dirs, cdpPort, workspace }),
+    editorArgs({ context, dirs, cdpPort, workspace, productArgs }),
   );
   const binaries = await (ops.editorBinaries ?? editorBinaries)(executable);
   const owned = () => ops.editorProcesses(dirs.user, "/proc", binaries);
@@ -540,12 +559,31 @@ export async function hostRun({
       await new Promise((resolveWait) => setTimeout(resolveWait, waits.pollMs));
       survivors = await owned();
     }
+    // What survived, by command line, and whether an extension host (which
+    // could still run the product) is among them.
+    const record = ops.processRecord ?? processRecord;
+    const host = await (ops.extensionHost ?? extensionHost)(survivors);
+    const survivorRecords = (
+      await Promise.all(
+        survivors.map(async (pid) => {
+          const found = await record(pid);
+          return found
+            ? {
+                pid,
+                command: found.cmdline.slice(0, 160),
+                extensionHost: host?.pid === pid,
+              }
+            : null;
+        }),
+      )
+    ).filter(Boolean);
     return {
       startedAt,
       endedAt: new Date().toISOString(),
       driven,
       exit,
       survivors,
+      survivorRecords,
       installed,
       dirs,
     };
@@ -639,6 +677,17 @@ export async function editorRuntime(pids, run = spawnSync, proc = "/proc") {
       )
     ).toString("utf8");
     appPath ??= /--app-path=(\S+)/.exec(args)?.[1] ?? null;
+    // A main process that keeps its argv (Cursor) names its entry script;
+    // its directory is the app when it holds a product.json. Renderers that
+    // keep the zygote's command line carry no --app-path.
+    const entry = args.split("\0")[1] ?? "";
+    if (
+      appPath === null &&
+      isAbsolute(entry) &&
+      /\.(?:c|m)?js$/.test(entry) &&
+      (await readJson(join(dirname(entry), "product.json")).catch(() => null))
+    )
+      appPath = dirname(entry);
   }
   if (exe === null || appPath === null)
     throw new Error("The editor's runtime could not be identified");
@@ -657,6 +706,8 @@ export async function editorRuntime(pids, run = spawnSync, proc = "/proc") {
   return {
     appName: product.nameLong,
     version: product.version,
+    // A fork's own version is not its VS Code base (Cursor 3.32 is 1.147).
+    vscodeVersion: product.vscodeVersion ?? product.version,
     commit: product.commit ?? null,
     electronBinary: exe,
     electron: String(electron.stdout ?? "").trim() || null,

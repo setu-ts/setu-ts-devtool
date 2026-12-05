@@ -37,8 +37,14 @@ class Locator {
     if (!element) throw new Error("click: no element");
     await element.click?.();
   }
+  async dispatchEvent(type) {
+    if (type === "click") await this.click();
+  }
   async fill(value) {
     await this.actions.fill?.(value);
+  }
+  async getAttribute(name) {
+    return this.actions.attribute?.(name) ?? null;
   }
   async inputValue() {
     return this.actions.value?.() ?? "";
@@ -120,9 +126,13 @@ export class FakeWorkbench {
     }
   }
   /** Product hooks */
-  showQuickPick(items, onPick) {
+  showQuickPick(
+    items,
+    onPick,
+    placeholder = "Select a project (does not launch it)",
+  ) {
     this.palette = null;
-    this.quick = { items, onPick };
+    this.quick = { items, onPick, placeholder };
   }
   showInput(title, value, onAccept) {
     this.palette = null;
@@ -176,6 +186,8 @@ export class FakeWorkbench {
               } else if (this.input) this.input.value = value;
             },
             value: () => this.input?.value ?? this.palette?.query ?? "",
+            attribute: (name) =>
+              name === "placeholder" ? (this.quick?.placeholder ?? null) : null,
           },
         );
       case ".quick-input-widget .monaco-list-row .label-name":

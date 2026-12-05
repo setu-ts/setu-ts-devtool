@@ -28,7 +28,7 @@ export const TRUSTED_FIXTURES = [
   "d04-node-ws",
 ];
 
-/** Arguments: --product <code-oss|vscode> and the contexts to run. */
+/** Arguments: --product <code-oss|cursor> and the contexts to run. */
 export function parseArgs(
   argv,
   products,
@@ -92,14 +92,12 @@ export async function closedPorts(ports, portClosed) {
 /**
  * Selection starts nothing (review F8): every port closed, no supervisor
  * anywhere, and any process working in the fixture is the editor's own
- * tooling (a language server under the extension host, reached without
- * passing a supervisor). Anything else in the fixture fails, including a
- * process reparented away from the editor. Returns the evidence or throws.
+ * tooling (a language server, a login shell resolving the environment),
+ * descended from one of the editor's processes without passing a
+ * supervisor. Anything else in the fixture fails, including a process
+ * reparented away from the editor. Returns the evidence or throws.
  */
-export function selectionIdle(
-  label,
-  { ports, under, snapshot, extensionHost },
-) {
+export function selectionIdle(label, { ports, under, snapshot, editor }) {
   const parent = new Map(snapshot.map((p) => [p.pid, p.ppid]));
   const supervisors = new Set(rolesFrom(snapshot).supervisors);
   const tooling = (pid) => {
@@ -109,7 +107,7 @@ export function selectionIdle(
       at = parent.get(at), hops++
     ) {
       if (supervisors.has(at)) return false;
-      if (at === extensionHost) return true;
+      if (editor.includes(at)) return true;
     }
     return false;
   };
@@ -152,11 +150,23 @@ export async function trustedFixture(name, deps) {
       `Ports ${busy.map(([port]) => port).join(", ")} are in use`,
     );
   const http = deps.httpStatus(appPort);
+  // An editor helper (a language server) can outlive its window by moments:
+  // poll up to the grace, then judge what is left.
+  const grace = deps.settleGraceMs ?? 10_000;
   const settle = async (label) => {
-    const state = {
-      ports: await closedPorts(ports, deps.portClosed),
-      processes: await deps.processesUnder(dir),
-    };
+    const started = Date.now();
+    let state;
+    for (;;) {
+      state = {
+        ports: await closedPorts(ports, deps.portClosed),
+        processes: await deps.processesUnder(dir),
+      };
+      const clean =
+        !Object.values(state.ports).includes(false) && !state.processes.length;
+      if (clean || Date.now() - started >= grace) break;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 250));
+    }
+    state.waitedMs = Date.now() - started;
     if (Object.values(state.ports).includes(false) || state.processes.length) {
       // Name what was left, so the record says which process it was.
       const left = await Promise.all(
@@ -173,12 +183,12 @@ export async function trustedFixture(name, deps) {
   };
   const checks = {
     idle: (label) => settle(label),
-    selected: async (label, extensionHost) =>
+    selected: async (label, editor) =>
       selectionIdle(label, {
         ports: await closedPorts(ports, deps.portClosed),
         under: await deps.processesUnder(dir),
         snapshot: await deps.procSnapshot(),
-        extensionHost,
+        editor,
       }),
   };
   const first = await deps.hostRun({
@@ -224,6 +234,10 @@ export async function trustedFixture(name, deps) {
     startedAt: first.startedAt,
     endedAt: second.endedAt,
     survivors: [...first.survivors, ...second.survivors],
+    survivorRecords: [
+      ...(first.survivorRecords ?? []),
+      ...(second.survivorRecords ?? []),
+    ],
     dirs: first.dirs,
   };
 }
@@ -783,7 +797,7 @@ export async function egressFixture(name, deps) {
  * lanes: for each fixture, the ports and processes after the window closed
  * and after Stop, and any editor survivors.
  */
-export function normalCleanup(outcomes) {
+export function normalCleanup(outcomes, { editorKeepsRunning = false } = {}) {
   const fixtures = outcomes.map(({ name, run, error }) =>
     error
       ? { lane: name, error }
@@ -792,6 +806,7 @@ export function normalCleanup(outcomes) {
           afterClose: run.afterClose,
           end: run.end,
           editorSurvivors: run.survivors,
+          editorSurvivorRecords: run.survivorRecords ?? [],
         },
   );
   const clean = (state) =>
@@ -805,14 +820,17 @@ export function normalCleanup(outcomes) {
         !fixture.error &&
         clean(fixture.afterClose) &&
         clean(fixture.end) &&
-        fixture.editorSurvivors.length === 0,
+        // An editor that stays up after its last window (Cursor, by design,
+        // with or without the extension) is recorded, not failed; the
+        // product's own ports and processes must still be gone.
+        (editorKeepsRunning || fixture.editorSurvivors.length === 0),
     );
   const runs = outcomes.filter(({ run }) => run).map(({ run }) => run);
   return {
     result: pass ? "pass" : "fail",
     startedAt: runs[0]?.startedAt,
     endedAt: runs.at(-1)?.endedAt,
-    detail: { fixtures },
+    detail: { editorKeepsRunning, fixtures },
   };
 }
 
@@ -903,6 +921,7 @@ async function main() {
       context,
       readEntries,
       cdpPort,
+      productArgs: host.PRODUCTS[product].args,
       ...options,
     });
     return run;
@@ -1305,8 +1324,7 @@ async function main() {
                             // Selection starts nothing (review F8).
                             const afterSelect = await checks.selected(
                               "after Select",
-                              (await host.extensionHost(await session.owned()))
-                                ?.pid ?? null,
+                              await session.owned(),
                             );
                             const scope = await drive.launchSelected(
                               page,
@@ -1369,7 +1387,9 @@ async function main() {
       }
     }
     if (context === "trusted") {
-      const normal = normalCleanup(outcomes);
+      const normal = normalCleanup(outcomes, {
+        editorKeepsRunning: host.PRODUCTS[product].keepsRunning === true,
+      });
       const evidence = host.hostEvidence({
         candidateSha256,
         provenance,

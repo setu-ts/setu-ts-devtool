@@ -136,6 +136,7 @@ function trustedDeps(state = {}) {
   const calls = [];
   return {
     calls,
+    settleGraceMs: 30,
     restoreFixture: async (name) => `/fixtures/${name}`,
     fixtureExpectation: (name, dir) => ({
       name,
@@ -817,6 +818,36 @@ test("the normal-cleanup summary passes only when every fixture left nothing", (
   );
   assert.equal(normalCleanup([{ name: "x", error: "boom" }]).result, "fail");
   assert.equal(normalCleanup([]).result, "fail");
+  // Cursor stays up after its last window: survivors are recorded, but the
+  // product's own ports and processes must still be gone.
+  const kept = normalCleanup(
+    [
+      {
+        name: "x",
+        run: { ...run, survivors: [5], survivorRecords: [{ pid: 5 }] },
+      },
+    ],
+    { editorKeepsRunning: true },
+  );
+  assert.equal(kept.result, "pass");
+  assert.equal(kept.detail.editorKeepsRunning, true);
+  assert.deepEqual(kept.detail.fixtures[0].editorSurvivorRecords, [{ pid: 5 }]);
+  assert.equal(
+    normalCleanup(
+      [
+        {
+          name: "x",
+          run: {
+            ...run,
+            survivors: [5],
+            afterClose: { ports: { 1: false }, processes: [] },
+          },
+        },
+      ],
+      { editorKeepsRunning: true },
+    ).result,
+    "fail",
+  );
 });
 
 test("a refusal context where the product activated fails", () =>
@@ -953,7 +984,7 @@ test("selection starts nothing; editor tooling in the fixture is recorded", () =
       ports: closed,
       under: [11, 12],
       snapshot,
-      extensionHost: 10,
+      editor: [10],
     }),
     {
       ports: closed,
@@ -969,7 +1000,7 @@ test("selection starts nothing; editor tooling in the fixture is recorded", () =
         ports: { ...closed, 49191: false },
         under: [40],
         snapshot,
-        extensionHost: 10,
+        editor: [10],
       }),
     /after Select: ports 49191 are open; processes in the fixture: 40 deno run main.ts/,
   );
@@ -984,7 +1015,7 @@ test("selection starts nothing; editor tooling in the fixture is recorded", () =
         ports: closed,
         under: [21],
         snapshot: launched,
-        extensionHost: 10,
+        editor: [10],
       }),
     /a supervisor runs \(20\); processes in the fixture: 21 deno run main\.dev\.ts/,
   );
@@ -994,9 +1025,24 @@ test("selection starts nothing; editor tooling in the fixture is recorded", () =
         ports: closed,
         under: [11, 99],
         snapshot,
-        extensionHost: null,
+        editor: [],
       }),
     /processes in the fixture: 11 electron jsonServerMain --node-ipc; 99 $/,
+  );
+  // Cursor: login shells resolving the environment hang off the editor's
+  // main process, not the extension host; any editor process is a root.
+  const shells = [
+    { pid: 1, ppid: 0, cmdline: "electron cursor.mjs", tids: [1] },
+    { pid: 2, ppid: 1, cmdline: "zsh -il", tids: [2] },
+  ];
+  assert.deepEqual(
+    selectionIdle("after Select", {
+      ports: closed,
+      under: [2],
+      snapshot: shells,
+      editor: [1],
+    }).editorTooling,
+    ["2 zsh -il"],
   );
   // A parent cycle cannot hang the walk.
   assert.throws(
@@ -1008,7 +1054,7 @@ test("selection starts nothing; editor tooling in the fixture is recorded", () =
           { pid: 50, ppid: 51, cmdline: "a", tids: [] },
           { pid: 51, ppid: 50, cmdline: "b", tids: [] },
         ],
-        extensionHost: 10,
+        editor: [10],
       }),
     /processes in the fixture: 50 a/,
   );
@@ -1019,7 +1065,7 @@ test("the trusted lane's Select check sees the fixture's processes and ports", a
   let seen;
   deps.procSnapshot = async () => [];
   deps.driveFirst = async (session, fixture, http, checks) => {
-    seen = await checks.selected("after Select", 10);
+    seen = await checks.selected("after Select", [10]);
     return { applicationRecords: [{ pid: 10, startTime: "1" }] };
   };
   await trustedFixture("d04-deno", deps);
@@ -1036,4 +1082,15 @@ test("the trusted lane's Select check sees the fixture's processes and ports", a
     trustedFixture("d04-deno", left),
     /"processes":\["7 deno run main.ts",8\]/,
   );
+});
+
+test("cleanup waits briefly for an editor helper that outlives its window", async () => {
+  // A language server still present at the first look, gone at the next.
+  let looks = 0;
+  const deps = trustedDeps();
+  deps.processesUnder = async () => (looks++ === 0 ? [7] : []);
+  deps.settleGraceMs = 2000;
+  const result = await trustedFixture("d04-deno", deps);
+  assert.deepEqual(result.afterClose.processes, []);
+  assert.ok(result.afterClose.waitedMs >= 200);
 });

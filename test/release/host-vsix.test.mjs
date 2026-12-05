@@ -23,6 +23,7 @@ import {
   editorProcesses,
   editorRuntime,
   fixtureExpectation,
+  PRODUCTS,
   freshDirectories,
   hostEvidence,
   hostRun,
@@ -165,6 +166,21 @@ test("the editor gets no development or tests path except the virtual provider",
     "--extensionDevelopmentPath=/p",
     "--folder-uri=setu-memfs:/workspace",
   ]);
+  // A product's own launch options come first (Cursor: the editor window,
+  // no onboarding).
+  const cursor = editorArgs({
+    context: "trusted",
+    dirs,
+    cdpPort: 1,
+    workspace: "/w",
+    productArgs: PRODUCTS.cursor.args,
+  });
+  assert.deepEqual(cursor.slice(0, 3), [
+    "--classic",
+    "--skip-onboarding",
+    "--new-window",
+  ]);
+  assert.deepEqual(PRODUCTS["code-oss"].args, []);
 });
 
 test("the editor environment drops editor IPC and proxies, then adds the run's", () => {
@@ -625,6 +641,10 @@ test("a host run refuses a live profile, reports survivors and keeps the editor 
     let calls = 0;
     const inner = stuck.io.editorProcesses;
     stuck.io.editorProcesses = async () => (calls++ === 0 ? [] : inner());
+    stuck.io.processRecord = async (pid) =>
+      pid === 9 ? { cmdline: "electron --type=utility exthost" } : null;
+    stuck.io.extensionHost = async (pids) =>
+      pids.includes(9) ? { pid: 9, tids: [9] } : null;
     const run = await hostRun({
       executable: "code",
       vsix: "/a",
@@ -638,6 +658,14 @@ test("a host run refuses a live profile, reports survivors and keeps the editor 
     });
     assert.deepEqual(run.exit, { code: null, signal: "timeout" });
     assert.deepEqual(run.survivors, [9]);
+    // Survivors are named, and an extension host among them is marked.
+    assert.deepEqual(run.survivorRecords, [
+      {
+        pid: 9,
+        command: "electron --type=utility exthost",
+        extensionHost: true,
+      },
+    ]);
     // The run timeout stops the editor and its processes.
     const slow = fakeIo(root);
     slow.drive = () =>
@@ -785,6 +813,7 @@ test("the runtime identity comes from the app path a renderer names", () =>
     assert.deepEqual(await editorRuntime([1, 2], run, p), {
       appName: "Code - OSS",
       version: "1.138.0",
+      vscodeVersion: "1.138.0",
       commit: "c",
       electronBinary: "/usr/lib/electron42/electron",
       electron: "42.11.18",
@@ -799,6 +828,44 @@ test("the runtime identity comes from the app path a renderer names", () =>
       [null, null, null],
     );
     await assert.rejects(editorRuntime([1], run, p), /could not be identified/);
+    // Cursor: renderers keep the zygote's command line, so the main process's
+    // entry script names the app; a fork records its VS Code base.
+    await put(root, {
+      "cursor/app/product.json": JSON.stringify({
+        nameLong: "Cursor",
+        version: "3.32.24",
+        vscodeVersion: "1.147.0",
+        commit: "k",
+      }),
+      "other/main.js": "",
+    });
+    await proc(p, 3, {
+      exe: "/usr/lib/electron40/electron",
+      cmdline: `/usr/lib/electron40/electron\0${join(root, "cursor/app/cursor.mjs")}\0--user-data-dir\0/u`,
+    });
+    await proc(p, 4, {
+      exe: "/usr/lib/electron40/electron",
+      cmdline: "/proc/self/exe\0--type=zygote",
+    });
+    const cursor = await editorRuntime([4, 3], run, p);
+    assert.deepEqual(
+      [cursor.appName, cursor.version, cursor.vscodeVersion],
+      ["Cursor", "3.32.24", "1.147.0"],
+    );
+    // An entry script without a product.json beside it, or a relative one,
+    // names nothing.
+    await proc(p, 5, {
+      exe: "/usr/lib/electron40/electron",
+      cmdline: `/usr/lib/electron40/electron\0${join(root, "other/main.js")}`,
+    });
+    await proc(p, 6, {
+      exe: "/usr/lib/electron40/electron",
+      cmdline: "/usr/lib/electron40/electron\0app/cursor.mjs",
+    });
+    await assert.rejects(
+      editorRuntime([5, 6], run, p),
+      /could not be identified/,
+    );
   }));
 
 test("fixture expectations and evidence records", () => {

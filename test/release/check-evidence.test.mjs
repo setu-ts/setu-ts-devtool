@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 const ARCHIVE = Buffer.from("the candidate archive");
 const CANDIDATE = createHash("sha256").update(ARCHIVE).digest("hex");
 const RELEASE = "b".repeat(64);
-const APPS = { "code-oss": "Code - OSS", vscode: "Visual Studio Code" };
+const APPS = { "code-oss": "Code - OSS", cursor: "Cursor" };
 const record = (overrides = {}) => {
   const product = overrides.product ?? "code-oss";
   return {
@@ -112,9 +112,9 @@ test("a row passes only with valid, passing evidence for the candidate and relea
     rowStatus(row, forRow(row, { context: "trusted" }), context).problems,
     ['context "trusted", not "restricted"'],
   );
-  const vscode = requiredRows().find(({ id }) => id === "vscode restricted");
-  assert.deepEqual(rowStatus(vscode, good, context).problems, [
-    'product "code-oss", not "vscode"',
+  const cursor = requiredRows().find(({ id }) => id === "cursor restricted");
+  assert.deepEqual(rowStatus(cursor, good, context).problems, [
+    'product "code-oss", not "cursor"',
     'the editor identified as "Code - OSS"',
   ]);
   // Review F1: the running editor must identify as the row's product.
@@ -187,14 +187,14 @@ test("acceptance is releasable only when the package and every row pass", async 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-  // Review F1: Microsoft VS Code rows run on the Code - OSS build count once.
+  // Review F1: rows of another product run on the Code - OSS build count once.
   const same = { ...base };
-  for (const row of requiredRows(["vscode"]))
-    if (row.product === "vscode")
+  for (const row of requiredRows(["cursor"]))
+    if (row.product === "cursor")
       same[`evidence/${row.path}`] = forRow(row, {
         detail: {
           runtime: {
-            appName: "Visual Studio Code",
+            appName: "Cursor",
             buildKey: "build-code-oss",
           },
         },
@@ -204,7 +204,7 @@ test("acceptance is releasable only when the package and every row pass", async 
     const result = await acceptance(reader(shared));
     assert.equal(result.releasable, false);
     assert.deepEqual(result.problems, [
-      "code-oss and vscode report one build (build-code-oss)",
+      "code-oss and cursor report one build (build-code-oss)",
     ]);
   } finally {
     await rm(shared, { recursive: true, force: true });

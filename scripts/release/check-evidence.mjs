@@ -11,12 +11,12 @@ import { validateEvidence } from "./evidence.mjs";
 
 export const RELEASE = ".tmp/release/d04";
 /** The qualified desktop products; each needs every per-product row. */
-export const PRODUCTS = ["code-oss", "vscode"];
+export const PRODUCTS = ["code-oss", "cursor"];
 
 /** The editor each desktop product must identify as. */
 export const APP_NAMES = {
   "code-oss": "Code - OSS",
-  vscode: "Visual Studio Code",
+  cursor: "Cursor",
 };
 
 /** Every required row, with the product and context its record must name. */

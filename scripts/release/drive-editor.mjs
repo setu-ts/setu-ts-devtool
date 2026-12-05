@@ -319,34 +319,55 @@ export async function statusText(page) {
   return (await item.count()) ? (await item.first().innerText()).trim() : null;
 }
 
+/** The Select quick pick's placeholder: the palette never shows it. */
+export const PICK_PLACEHOLDER = "Select a project (does not launch it)";
+
+/**
+ * The rows of the Select quick pick, once it is the open one. A fork's fuzzy
+ * palette (Cursor) lists other commands for the Select title, so rows alone
+ * do not say which list is open.
+ */
+export async function projectList(page, what = "the project list") {
+  return until(
+    async () => {
+      const input = page.locator(".quick-input-widget input.input");
+      if ((await input.getAttribute("placeholder")) !== PICK_PLACEHOLDER)
+        return undefined;
+      const rows = (
+        await page
+          .locator(".quick-input-widget .monaco-list-row .label-name")
+          .allInnerTexts()
+      ).map((row) => row.trim());
+      return rows.length ? rows : undefined;
+    },
+    { what },
+  );
+}
+
 /** Selects a project through the real Select command's quick pick. */
 export async function selectProject(page, label) {
   if (!(await runCommand(page, "refresh")))
     throw new Error("The palette has no Refresh command");
   // Discovery finishes in the background (slower under a trace): reopen
   // Select until it lists the project.
+  let lastListed = null;
   await until(
     async () => {
       await sleep(timeouts.refresh);
       if (!(await runCommand(page, "select")))
         throw new Error("The palette has no Select command");
-      const listed = await until(
-        async () => {
-          const rows = (
-            await page
-              .locator(".quick-input-widget .monaco-list-row .label-name")
-              .allInnerTexts()
-          ).map((row) => row.trim());
-          return rows.some((row) => row !== TITLES.select) ? rows : undefined;
-        },
-        { what: "the project list" },
-      );
+      const listed = await projectList(page);
       if (listed.includes(label)) return true;
+      lastListed = listed;
       await page.keyboard.press("Escape");
       return undefined;
     },
     { timeoutMs: timeouts.ui, what: `${label} in the project list` },
-  );
+  ).catch((error) => {
+    throw new Error(
+      `${error.message}; it listed ${JSON.stringify(lastListed)}`,
+    );
+  });
   await pick(page, label);
 }
 
@@ -439,22 +460,25 @@ export async function inspectWorkflow(page, http, labels = []) {
     );
   });
   evidence.filtered = { term, rows: state.timeline.length };
-  // A live render can replace the row under the click: click again until
-  // the selection holds.
+  // A live render can replace the row under the click, and a host that
+  // re-renders often never lets the pointer's stability check pass (Cursor):
+  // dispatch the click on the attached row, again until the selection holds.
   await until(
     async () => {
       if ((await frame.locator("button.selected").count()) === 1) return true;
       await frame
         .locator("section:has(h2:text('Request timeline')) ol button")
         .first()
-        .click();
+        .dispatchEvent("click");
       return (await frame.locator("button.selected").count()) === 1;
     },
     { what: "a selected record" },
   );
   evidence.selected = true;
   await filter.fill("");
-  await frame.locator("button", { hasText: "Clear capture" }).click();
+  await frame
+    .locator("button", { hasText: "Clear capture" })
+    .dispatchEvent("click");
   await until(async () => (await panelState(frame)).timeline.length === 0, {
     what: "an empty timeline after Clear",
   });
@@ -530,7 +554,9 @@ export async function restartWorkflow(page, fixture, http, occupy = null) {
     { what: "a fresh capture after relaunch" },
   );
   evidence.relaunched = state.timeline.length;
-  await frame.locator("button", { hasText: "Stop application" }).click();
+  await frame
+    .locator("button", { hasText: "Stop application" })
+    .dispatchEvent("click");
   await until(async () => (await statusText(page)) === "Setu: Idle", {
     timeoutMs: timeouts.capture,
     what: "Idle after Stop",
@@ -580,7 +606,7 @@ export async function hostileWebview(frame, canaryUrl) {
  * receives the link. Returns the confirmation text.
  */
 export async function openDocumentation(page, frame, label = "Security") {
-  await frame.locator("button", { hasText: label }).click();
+  await frame.locator("button", { hasText: label }).dispatchEvent("click");
   const dialog = page.locator(".monaco-dialog-box");
   await dialog.waitFor({ state: "visible", timeout: timeouts.link });
   const text = await dialog.innerText();
@@ -610,18 +636,9 @@ export async function nothingRestored(page) {
   await sleep(timeouts.refresh);
   if (!(await runCommand(page, "select")))
     throw new Error("The palette has no Select command");
-  const projects = await until(
-    async () => {
-      const rows = (
-        await page
-          .locator(".quick-input-widget .monaco-list-row .label-name")
-          .allInnerTexts()
-      )
-        .map((row) => row.trim())
-        .filter((row) => row !== TITLES.select);
-      return rows.length ? rows : undefined;
-    },
-    { what: "the activated product's project list" },
+  const projects = await projectList(
+    page,
+    "the activated product's project list",
   );
   await page.keyboard.press("Escape");
   // Time for an activation-time restore or reattach to surface.
@@ -849,7 +866,9 @@ async function stressRun(
   const burstResult = await burst(page, frame);
   frame = burstResult.frame;
   for (let cycle = 0; cycle < clears; cycle++) {
-    await frame.locator("button", { hasText: "Clear capture" }).click();
+    await frame
+      .locator("button", { hasText: "Clear capture" })
+      .dispatchEvent("click");
     await until(async () => (await panelState(frame)).timeline.length === 0, {
       what: `Clear cycle ${cycle + 1}`,
     });
@@ -873,7 +892,9 @@ async function stressRun(
       : null;
   });
   const settled = await hooks.settle();
-  await frame.locator("button", { hasText: "Stop application" }).click();
+  await frame
+    .locator("button", { hasText: "Stop application" })
+    .dispatchEvent("click");
   await until(async () => (await statusText(page)) === "Setu: Idle", {
     timeoutMs: timeouts.capture,
     what: "Idle after Stop",
@@ -922,7 +943,15 @@ export async function occupiedLaunch(page, fixture, occupy) {
         return shown.length ? shown : undefined;
       },
       { what: "the failure message" },
-    );
+    ).catch(async (error) => {
+      // What the window showed instead, for the record's reader.
+      await page
+        .screenshot({ path: ".tmp/release/d04/occupied-launch.png" })
+        .catch(() => {});
+      throw new Error(
+        `${error.message}; notifications ${JSON.stringify(await notifications(page))}`,
+      );
+    });
     return { status, messages };
   } finally {
     await release();

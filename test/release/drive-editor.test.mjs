@@ -759,3 +759,38 @@ test("a lost row click is repeated until the selection holds", async () => {
   assert.equal(evidence.selected, true);
   assert.equal(capture.loseClicks, 0);
 });
+
+import { projectList } from "../../scripts/release/drive-editor.mjs";
+
+test("the project list is read only from the Select quick pick", async () => {
+  const { ui } = product();
+  // An open palette lists commands, not projects: nothing is read from it.
+  ui.palette = { query: ">Setu-TS: Select" };
+  await assert.rejects(
+    projectList(ui),
+    /Timed out waiting for the project list/,
+  );
+  ui.palette = null;
+  ui.showQuickPick(["a", "b"], () => {});
+  assert.deepEqual(await projectList(ui), ["a", "b"]);
+  // Another quick pick (another placeholder) is not the project list.
+  ui.showQuickPick(["x"], () => {}, "Pick a color");
+  await assert.rejects(projectList(ui, "the projects"), /the projects/);
+});
+
+test("a missing failure message names what the window showed", async () => {
+  const options = { captureReady: true };
+  const { ui } = product(options);
+  const shots = [];
+  ui.screenshot = async ({ path }) => shots.push(path);
+  const occupy = async () => {
+    options.launchedStatus = "Setu: Failed";
+    ui.notifications = ["Another extension's message"];
+    return async () => {};
+  };
+  await assert.rejects(
+    occupiedLaunch(ui, fixture, occupy),
+    /the failure message; notifications \["Another extension's message"\]/,
+  );
+  assert.deepEqual(shots, [".tmp/release/d04/occupied-launch.png"]);
+});
