@@ -24,7 +24,9 @@ import {
   freePort,
   httpStatus,
   linkRecorder,
+  linkTrusted,
   measuredBounds,
+  SECURITY_DOC,
   parseArgs,
   refusalControl,
   restrictedLane,
@@ -500,6 +502,7 @@ test("the egress lane passes when only the diagnostics port is reached", () =>
       "https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/security.md",
     );
     assert.equal(result.threads, 3);
+    assert.equal(result.documentation.editorTrustsHost, false);
   }));
 
 test("the egress lane fails on product proxy use, webview escapes or a missing host", () =>
@@ -1093,4 +1096,23 @@ test("cleanup waits briefly for an editor helper that outlives its window", asyn
   const result = await trustedFixture("d04-deno", deps);
   assert.deepEqual(result.afterClose.processes, []);
   assert.ok(result.afterClose.waitedMs >= 200);
+});
+
+test("link trust follows the editor's trusted-domain rules", () => {
+  assert.equal(linkTrusted(SECURITY_DOC, ["https://open-vsx.org"]), false);
+  assert.equal(linkTrusted(SECURITY_DOC, ["https://github.com"]), true);
+  assert.equal(linkTrusted(SECURITY_DOC, ["https://*.github.com"]), false);
+  assert.equal(
+    linkTrusted("https://docs.github.com/x", ["https://*.github.com"]),
+    true,
+  );
+  assert.equal(linkTrusted(SECURITY_DOC, ["http://github.com"]), false);
+  assert.equal(
+    linkTrusted(SECURITY_DOC, ["https://github.com/setu-ts/"]),
+    true,
+  );
+  assert.equal(linkTrusted(SECURITY_DOC, ["https://github.com/other/"]), false);
+  assert.equal(linkTrusted(SECURITY_DOC, ["*"]), true);
+  assert.equal(linkTrusted(SECURITY_DOC, ["not a domain"]), false);
+  assert.equal(linkTrusted(SECURITY_DOC, []), false);
 });

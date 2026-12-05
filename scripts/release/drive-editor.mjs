@@ -87,11 +87,51 @@ export async function attach(cdpPort, chromium) {
 }
 
 /** Opens the command palette and lists the rows that match `title`. */
+/**
+ * The editor's own workspace-trust prompt, raised by Cursor in Restricted
+ * Mode when it wants a terminal for its agent: never the product's (which
+ * refuses there and does not activate). Declined, so the window stays
+ * restricted; each decline is recorded.
+ */
+const TRUST_PROMPT = /^Do you trust the authors of the files in this folder\?/m;
+export const declinedPrompts = [];
+
+export async function declineTrustPrompt(page) {
+  const dialog = page.locator(".monaco-dialog-box");
+  if (!(await dialog.isVisible().catch(() => false))) return false;
+  const text = await dialog.innerText();
+  if (!TRUST_PROMPT.test(text)) return false;
+  await dialog
+    .locator(".monaco-button", { hasText: /^Cancel$/ })
+    .first()
+    .click();
+  declinedPrompts.push(text.slice(0, 300));
+  return true;
+}
+
+/**
+ * Opens the command palette. Focus inside a webview or a fork's own input
+ * (Cursor's agent box), or a page left unfocused, can keep the shortcut from
+ * the workbench: the page is brought to the front and the focused element
+ * blurred first.
+ */
+async function openPalette(page, input) {
+  await declineTrustPrompt(page);
+  // Handing a link to the system browser can leave the page unfocused.
+  await page.bringToFront?.();
+  await page.evaluate(() => {
+    if (typeof document === "undefined") return;
+    const active = document.activeElement;
+    if (active && active !== document.body) active.blur();
+  });
+  await page.keyboard.press("Control+Shift+P");
+  await input.waitFor({ state: "visible", timeout: timeouts.widget });
+}
+
 export async function paletteRows(page, title) {
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Control+Shift+P");
   const input = page.locator(".quick-input-widget input.input");
-  await input.waitFor({ state: "visible", timeout: timeouts.widget });
+  await openPalette(page, input);
   await input.fill(">" + title);
   const deadline = Date.now() + timeouts.paletteWait;
   for (;;) {
@@ -103,7 +143,9 @@ export async function paletteRows(page, title) {
     ).map((row) => row.trim());
     if (rows.includes(title) || Date.now() >= deadline) return rows;
     // The palette lists commands as of the query's last change: re-enter it,
-    // so a command registered since (a slow, traced start) is listed.
+    // so a command registered since (a slow, traced start) is listed. A
+    // palette that closed meanwhile (Cursor's Restricted Mode) is reopened.
+    if (!(await input.isVisible())) await openPalette(page, input);
     await input.fill(">");
     await input.fill(">" + title);
   }
@@ -244,6 +286,8 @@ const DECLINE = /^(?:Cancel|No|Don't Trust|Close|Keep Restricted|OK)$/;
  * what the editor showed; the trace and port checks decide the verdict.
  */
 export async function driveRefusal(page) {
+  // Declines are recorded per run: none from an earlier lane carries over.
+  declinedPrompts.length = 0;
   const commands = {};
   for (const key of REFUSAL_COMMANDS) {
     const rows = await paletteRows(page, TITLES[key]);
@@ -295,7 +339,11 @@ export async function driveRefusal(page) {
     (await page
       .locator(".statusbar-item", { hasText: "Restricted Mode" })
       .count()) > 0;
-  return { commands, restrictedBadge };
+  return {
+    commands,
+    restrictedBadge,
+    editorPromptsDeclined: declinedPrompts.splice(0),
+  };
 }
 
 /** Closes the window as a person would; the extension deactivates. */
@@ -605,10 +653,29 @@ export async function hostileWebview(frame, canaryUrl) {
  * editor's own "open external website" confirmation, so the OS handler
  * receives the link. Returns the confirmation text.
  */
-export async function openDocumentation(page, frame, label = "Security") {
+export async function openDocumentation(
+  page,
+  frame,
+  label = "Security",
+  { expectDialog = true } = {},
+) {
   await frame.locator("button", { hasText: label }).dispatchEvent("click");
   const dialog = page.locator(".monaco-dialog-box");
-  await dialog.waitFor({ state: "visible", timeout: timeouts.link });
+  // The editor confirms an external link unless its product trusts the
+  // host (Cursor trusts github.com); then no dialog may be required.
+  const shown = await dialog
+    .waitFor({
+      state: "visible",
+      timeout: expectDialog ? timeouts.link : timeouts.refusal,
+    })
+    .then(
+      () => true,
+      (error) => {
+        if (expectDialog) throw error;
+        return false;
+      },
+    );
+  if (!shown) return null;
   const text = await dialog.innerText();
   await dialog
     .locator(".monaco-button", { hasText: /^Open$/ })

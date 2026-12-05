@@ -708,6 +708,8 @@ export async function editorRuntime(pids, run = spawnSync, proc = "/proc") {
     version: product.version,
     // A fork's own version is not its VS Code base (Cursor 3.32 is 1.147).
     vscodeVersion: product.vscodeVersion ?? product.version,
+    // Hosts the editor opens without its "open external website?" dialog.
+    trustedLinkDomains: product.linkProtectionTrustedDomains ?? [],
     commit: product.commit ?? null,
     electronBinary: exe,
     electron: String(electron.stdout ?? "").trim() || null,

@@ -630,6 +630,31 @@ export async function linkRecorder(dir) {
 export const DOCUMENTATION =
   /^https:\/\/github\.com\/setu-ts\/(?:setu-ts-devtool\/blob\/main|setu-ts\/blob\/[0-9a-f]{40})\/docs\/[a-z0-9-]+\.md$/;
 
+/** The documentation URL the egress lane opens from the panel. */
+export const SECURITY_DOC =
+  "https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/security.md";
+
+/**
+ * Whether an editor's link protection trusts a URL, by VS Code's rules for
+ * `linkProtectionTrustedDomains`: an entry names a scheme and host, `*.`
+ * matches any subdomain, and a path, when present, is a prefix.
+ */
+export function linkTrusted(url, domains) {
+  const target = new URL(url);
+  return domains.some((entry) => {
+    if (entry === "*") return true;
+    const match = /^([a-z]+):\/\/([^/]+)(\/.*)?$/i.exec(entry);
+    if (!match || match[1].toLowerCase() + ":" !== target.protocol)
+      return false;
+    const host = match[2].toLowerCase();
+    const hostOk = host.startsWith("*.")
+      ? target.host.endsWith(host.slice(1))
+      : target.host === host;
+    const path = match[3] ?? "/";
+    return hostOk && target.pathname.startsWith(path);
+  });
+}
+
 /** The documentation subtest: exactly one allowlisted HTTPS URL, no query or fragment. */
 export function checkOpened(urls) {
   if (urls.length !== 1)
@@ -784,7 +809,11 @@ export async function egressFixture(name, deps) {
       })),
       webviewHits: csp.hits.length,
       hostile,
-      documentation: { url, confirmation: run.driven.confirmation },
+      documentation: {
+        url,
+        confirmation: run.driven.confirmation,
+        editorTrustsHost: run.driven.editorTrustsHost ?? false,
+      },
     };
   } finally {
     await proxy.close();
@@ -1155,9 +1184,18 @@ async function main() {
             const workflow = await drive.inspectWorkflow(page, http);
             const frame = await drive.inspectionFrame(page);
             const hostile = await drive.hostileWebview(frame, cspUrl);
-            const confirmation = await drive.openDocumentation(page, frame);
+            const editorTrustsHost = linkTrusted(
+              SECURITY_DOC,
+              runtime.trustedLinkDomains ?? [],
+            );
+            const confirmation = await drive.openDocumentation(
+              page,
+              frame,
+              "Security",
+              { expectDialog: !editorTrustsHost },
+            );
             await new Promise((resolveWait) => setTimeout(resolveWait, 2000));
-            return { workflow, hostile, confirmation };
+            return { workflow, hostile, confirmation, editorTrustsHost };
           } finally {
             clearInterval(timer);
           }

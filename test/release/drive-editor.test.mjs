@@ -794,3 +794,68 @@ test("a missing failure message names what the window showed", async () => {
   );
   assert.deepEqual(shots, [".tmp/release/d04/occupied-launch.png"]);
 });
+
+test("a palette that closed while waiting is reopened before re-entry", async () => {
+  const { ui } = product();
+  const refresh = ui.commands[TITLES.refresh];
+  delete ui.commands[TITLES.refresh];
+  // The palette closes on its own, then the command registers.
+  setTimeout(() => {
+    ui.palette = null;
+    ui.commands[TITLES.refresh] = refresh;
+  }, 10);
+  assert.equal(await runCommand(ui, "refresh"), true);
+});
+
+test("the documentation link needs the editor's dialog only for an untrusted host", async () => {
+  const { ui, capture } = product();
+  ui.panel = capture;
+  // The editor trusts the host and opens the link without a dialog.
+  capture.onButton.Security = () => (ui.opened = true);
+  // Trusted host: no dialog appears, and none is required.
+  assert.equal(
+    await openDocumentation(ui, capture, "Security", { expectDialog: false }),
+    null,
+  );
+  assert.equal(ui.opened, true);
+  // Trusted host, but the editor asks anyway: the answer is still recorded.
+  const asked = product();
+  asked.ui.panel = asked.capture;
+  assert.match(
+    await openDocumentation(asked.ui, asked.capture, "Security", {
+      expectDialog: false,
+    }),
+    /open the external website/,
+  );
+  assert.equal(asked.ui.opened, true);
+});
+
+import { declineTrustPrompt } from "../../scripts/release/drive-editor.mjs";
+
+test("the editor's own trust prompt is declined and recorded, nothing else", async () => {
+  const { ui } = product();
+  assert.equal(await declineTrustPrompt(ui), false);
+  let chose = null;
+  ui.showDialog(
+    "Do you trust the authors of the files in this folder?\nCreating a terminal process requires executing code",
+    ["Manage", "Cancel", "Trust Folder & Continue"],
+    (button) => (chose = button),
+  );
+  assert.equal(await declineTrustPrompt(ui), true);
+  assert.equal(chose, "Cancel");
+  // Any other dialog is left for the workflow that expects it.
+  ui.showDialog("Launch d04-deno?", ["Launch", "Cancel"], () => {});
+  assert.equal(await declineTrustPrompt(ui), false);
+  assert.ok(ui.dialog);
+  ui.dialog = null;
+  // A refusal run reports the declines it saw, once.
+  ui.restricted = true;
+  ui.showDialog(
+    "Do you trust the authors of the files in this folder?",
+    ["Cancel"],
+    () => {},
+  );
+  const refused = await driveRefusal(ui);
+  assert.equal(refused.editorPromptsDeclined.length, 1);
+  assert.equal((await driveRefusal(ui)).editorPromptsDeclined.length, 0);
+});

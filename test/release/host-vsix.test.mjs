@@ -814,6 +814,7 @@ test("the runtime identity comes from the app path a renderer names", () =>
       appName: "Code - OSS",
       version: "1.138.0",
       vscodeVersion: "1.138.0",
+      trustedLinkDomains: [],
       commit: "c",
       electronBinary: "/usr/lib/electron42/electron",
       electron: "42.11.18",
@@ -835,6 +836,7 @@ test("the runtime identity comes from the app path a renderer names", () =>
         nameLong: "Cursor",
         version: "3.32.24",
         vscodeVersion: "1.147.0",
+        linkProtectionTrustedDomains: ["https://github.com"],
         commit: "k",
       }),
       "other/main.js": "",
@@ -849,8 +851,13 @@ test("the runtime identity comes from the app path a renderer names", () =>
     });
     const cursor = await editorRuntime([4, 3], run, p);
     assert.deepEqual(
-      [cursor.appName, cursor.version, cursor.vscodeVersion],
-      ["Cursor", "3.32.24", "1.147.0"],
+      [
+        cursor.appName,
+        cursor.version,
+        cursor.vscodeVersion,
+        cursor.trustedLinkDomains,
+      ],
+      ["Cursor", "3.32.24", "1.147.0", ["https://github.com"]],
     );
     // An entry script without a product.json beside it, or a relative one,
     // names nothing.
