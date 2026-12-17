@@ -69,12 +69,18 @@ const forRow = ({ product, context, preCandidate }, overrides = {}) =>
 
 test("every product needs every per-product row; shared rows once", () => {
   const rows = requiredRows(["p"]);
-  assert.deepEqual(rows.filter(({ id }) => id.startsWith("p ")).length, 9);
+  assert.deepEqual(rows.filter(({ id }) => id.startsWith("p ")).length, 10);
+  assert.ok(
+    rows.some(
+      ({ path, context }) =>
+        path === "hosts/p/trust-off.json" && context === "trust-off",
+    ),
+  );
   assert.ok(rows.some(({ path }) => path === "hosts/web/web.json"));
   assert.ok(
     rows.find(({ path }) => path === "refusal/bun-lock.json").preCandidate,
   );
-  assert.equal(requiredRows().length, 24);
+  assert.equal(requiredRows().length, 26);
 });
 
 test("a row passes only with valid, passing evidence for the candidate and release set", () => {
@@ -179,11 +185,11 @@ test("acceptance is releasable only when the package and every row pass", async 
     const passed = await acceptance(reader(root));
     assert.deepEqual(passed.problems, []);
     assert.equal(passed.releasable, true);
-    assert.deepEqual(passed.counts, { pass: 24, fail: 0, open: 0 });
+    assert.deepEqual(passed.counts, { pass: 26, fail: 0, open: 0 });
     const codeOnly = await acceptance(reader(root), {
       products: ["code-oss"],
     });
-    assert.deepEqual(codeOnly.counts, { pass: 15, fail: 0, open: 0 });
+    assert.deepEqual(codeOnly.counts, { pass: 16, fail: 0, open: 0 });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -39,7 +39,7 @@ export const PRODUCTS = {
     keepsRunning: true,
   },
 };
-export const CONTEXTS = ["trusted", "restricted", "virtual"];
+export const CONTEXTS = ["trusted", "restricted", "virtual", "trust-off"];
 /** The virtual-workspace scheme the provider extension serves. */
 export const VIRTUAL_SCHEME = "setu-memfs";
 
@@ -106,10 +106,40 @@ export function profileSettings(context) {
     // modal launch scope and click its real Launch button.
     "window.dialogStyle": "custom",
     "window.restoreWindows": "none",
-    "security.workspace.trust.enabled": context === "restricted",
+    // Workspace Trust on, as the product requires (Cursor ships it off);
+    // only the trust-off refusal row turns it off.
+    "security.workspace.trust.enabled": context !== "trust-off",
     "security.workspace.trust.startupPrompt": "never",
     "security.workspace.trust.emptyWindow": false,
   };
+}
+
+/**
+ * Records `folder` as trusted in a profile, as the editor does when a user
+ * clicks Trust: its application storage (`User/globalStorage/state.vscdb`)
+ * holds `content.trust.model.key`. A fresh Cursor profile trusts nothing,
+ * so a trusted run opened in Restricted Mode without it.
+ */
+export async function seedTrust(userDir, folder) {
+  const { DatabaseSync } = await import("node:sqlite");
+  const dir = join(userDir, "User/globalStorage");
+  await mkdir(dir, { recursive: true });
+  const db = new DatabaseSync(join(dir, "state.vscdb"));
+  try {
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)",
+    );
+    db.prepare("INSERT INTO ItemTable (key, value) VALUES (?, ?)").run(
+      "content.trust.model.key",
+      JSON.stringify({
+        uriTrustInfo: [
+          { uri: { $mid: 1, scheme: "file", path: folder }, trusted: true },
+        ],
+      }),
+    );
+  } finally {
+    db.close();
+  }
 }
 
 /** The editor's arguments for one context; never --disable-extensions. */
@@ -504,6 +534,9 @@ export async function hostRun({
     ...io,
   };
   const dirs = reuse ?? (await freshDirectories(scratch));
+  // A trusted run's folder is trusted, as its user would have trusted it.
+  if (context === "trusted" && workspace)
+    await (ops.seedTrust ?? seedTrust)(dirs.user, workspace);
   const env = editorEnvironment(process.env, extraEnv);
   if (!reuse) {
     await mkdir(join(dirs.user, "User"), { recursive: true });
@@ -538,7 +571,14 @@ export async function hostRun({
   }, timeoutMs);
   const startedAt = new Date().toISOString();
   try {
-    const driven = await drive({ dirs, editor, cdpPort, installed, owned });
+    const driven = await drive({
+      dirs,
+      editor,
+      cdpPort,
+      installed,
+      owned,
+      workspace,
+    });
     const exit = await Promise.race([
       editor.exit,
       new Promise((resolveExit) =>

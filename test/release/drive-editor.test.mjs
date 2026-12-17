@@ -859,3 +859,57 @@ test("the editor's own trust prompt is declined and recorded, nothing else", asy
   assert.equal(refused.editorPromptsDeclined.length, 1);
   assert.equal((await driveRefusal(ui)).editorPromptsDeclined.length, 0);
 });
+
+import {
+  TRUST_OFF_MESSAGE,
+  trustOffWorkflow,
+} from "../../scripts/release/drive-editor.mjs";
+
+test("with Workspace Trust off, the view shows the refusal and Launch opens nothing", async () => {
+  const refusalText =
+    "Turn on Workspace Trust (security.workspace.trust.enabled) to use this extension.";
+  const { ui } = product({
+    commands: {
+      [TITLES.refresh]: () => (ui.refreshed = true),
+      [TITLES.projectsView]: () => (ui.viewText = refusalText),
+      [TITLES.launch]: () => {},
+    },
+  });
+  const result = await trustOffWorkflow(ui);
+  assert.ok(ui.refreshed);
+  assert.match(result.viewText, TRUST_OFF_MESSAGE);
+  assert.deepEqual(result.launch, {
+    offered: true,
+    dialog: null,
+    input: false,
+  });
+  // A Launch that still opens its modal is reported, not hidden.
+  const opened = product({
+    commands: {
+      [TITLES.projectsView]: () => (opened.ui.viewText = refusalText),
+    },
+  });
+  opened.ui.selected = "d04-deno";
+  opened.ui.commands[TITLES.launch] = () =>
+    opened.ui.showDialog("Launch d04-deno?", ["Launch", "Cancel"], () => {});
+  assert.match(
+    (await trustOffWorkflow(opened.ui)).launch.dialog,
+    /Launch d04-deno/,
+  );
+  // A view without the refusal is not one.
+  const silent = product({
+    commands: {
+      [TITLES.projectsView]: () => (silent.ui.viewText = "d04-deno"),
+    },
+  });
+  await assert.rejects(
+    trustOffWorkflow(silent.ui),
+    /the Workspace Trust refusal in the projects view/,
+  );
+  const noView = product();
+  delete noView.ui.commands[TITLES.projectsView];
+  await assert.rejects(
+    trustOffWorkflow(noView.ui),
+    /cannot focus the Setu-TS Projects view/,
+  );
+});

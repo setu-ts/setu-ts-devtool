@@ -12,7 +12,51 @@ export const TITLES = {
   stop: "Setu-TS: Stop Application",
   clear: "Setu-TS: Clear Capture",
   inspect: "Setu-TS: Open Inspection",
+  // The editor's own command for the product's Explorer view.
+  projectsView: "Explorer: Focus on Setu-TS Projects View",
 };
+
+/** The refusal an editor with Workspace Trust off gets from the product. */
+export const TRUST_OFF_MESSAGE = /Turn on Workspace Trust/;
+
+/**
+ * Workspace Trust off (Cursor's default): every folder counts as trusted, so
+ * the product activates, and must refuse by itself. Refresh, then the
+ * product's view must show the refusal; Launch must open nothing.
+ */
+export async function trustOffWorkflow(page) {
+  if (!(await runCommand(page, "refresh")))
+    throw new Error("The palette has no Refresh command");
+  await sleep(timeouts.refresh);
+  if (!(await runCommand(page, "projectsView")))
+    throw new Error("The palette cannot focus the Setu-TS Projects view");
+  const view = page.locator(".pane", {
+    has: page.locator(".pane-header", { hasText: "Setu-TS Projects" }),
+  });
+  const viewText = await until(
+    async () => {
+      const text = await view
+        .first()
+        .innerText()
+        .catch(() => "");
+      return TRUST_OFF_MESSAGE.test(text) ? text.slice(0, 300) : undefined;
+    },
+    { what: "the Workspace Trust refusal in the projects view" },
+  );
+  const launchOffered = await runCommand(page, "launch");
+  await sleep(timeouts.refusal);
+  const dialog = page.locator(".monaco-dialog-box");
+  const input = page.locator(".quick-input-widget input.input");
+  const launch = {
+    offered: launchOffered,
+    dialog: (await dialog.isVisible().catch(() => false))
+      ? (await dialog.innerText()).slice(0, 300)
+      : null,
+    input: await input.isVisible().catch(() => false),
+  };
+  await page.keyboard.press("Escape");
+  return { viewText, launch };
+}
 /** The commands a refusal context must refuse (plan: "direct invocations"). */
 export const REFUSAL_COMMANDS = ["refresh", "select", "launch", "inspect"];
 

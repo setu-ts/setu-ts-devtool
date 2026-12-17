@@ -327,6 +327,64 @@ export async function virtualLane(deps) {
 }
 
 /**
+ * Workspace Trust off (Cursor's default): the folder counts as trusted, so
+ * the product activates and must refuse on its own. Its view must show the
+ * refusal, Launch must open nothing, no process may touch a Setu-TS file
+ * while the commands run, and nothing may listen or run afterwards.
+ */
+export async function trustOffLane(deps) {
+  const dir = await deps.restoreFixture("d04-deno");
+  const scratch = deps.scratch("trust-off");
+  const trace = `${scratch}.files.trace`;
+  const run = await deps.hostRun({
+    workspace: dir,
+    scratch,
+    drive: deps.driveTrustOff,
+    wrap: fileTracing(trace),
+  });
+  const { launch } = run.driven;
+  const problems = [];
+  if (launch.dialog !== null)
+    problems.push(`Launch opened a modal (${launch.dialog})`);
+  if (launch.input) problems.push("Launch asked for input");
+  // The refusal is the product's own: it activated and still read nothing.
+  const activated = await deps.productActivated(run.dirs.user);
+  if (!activated) problems.push("the product never activated");
+  const files = deps.classifyFiles(
+    deps.parseFileTrace(await readFile(trace, "utf8")),
+    {
+      bracket: run.driven.bracket,
+      workspace: dir,
+      roles: new Map(
+        run.driven.extensionHost.tids.map((tid) => [tid, "extension-host"]),
+      ),
+    },
+  );
+  if (files.violations.length)
+    problems.push(
+      `file access during refusal: ${JSON.stringify(files.violations.slice(0, 5))}`,
+    );
+  const after = selectionIdle("after the commands", {
+    ports: await closedPorts([49191], deps.portClosed),
+    under: run.driven.under ?? [],
+    snapshot: run.driven.snapshot ?? [],
+    editor: run.driven.editor ?? [],
+  });
+  if (problems.length) throw new Error(problems.join("; "));
+  return {
+    ...run,
+    detail: {
+      viewText: run.driven.viewText,
+      launch,
+      activated,
+      files,
+      after,
+      bracket: run.driven.bracket,
+    },
+  };
+}
+
+/**
  * The refusal gate's negative control: the same copy in a trusted window,
  * where one Refresh must activate the product and trip the file rule. A gate
  * that cannot fail here proves nothing in Restricted Mode.
@@ -1395,7 +1453,41 @@ async function main() {
                       () =>
                         context === "restricted"
                           ? restrictedLane(deps)
-                          : virtualLane(deps),
+                          : context === "trust-off"
+                            ? trustOffLane({
+                                ...deps,
+                                ...fixtureDeps,
+                                driveTrustOff: (session) =>
+                                  attachAnd(async (page) => {
+                                    const extensionHost = await drive.until(
+                                      async () =>
+                                        (await host.extensionHost(
+                                          await session.owned(),
+                                        )) ?? undefined,
+                                      {
+                                        timeoutMs: 30_000,
+                                        what: "the extension host",
+                                      },
+                                    );
+                                    const start = Date.now() / 1000;
+                                    const result =
+                                      await drive.trustOffWorkflow(page);
+                                    const bracket = [start, Date.now() / 1000];
+                                    // Read while the window is open: the
+                                    // editor's processes are the tooling roots.
+                                    return {
+                                      ...result,
+                                      bracket,
+                                      extensionHost,
+                                      editor: await session.owned(),
+                                      snapshot: await host.procSnapshot(),
+                                      under: await host.processesUnder(
+                                        session.workspace ?? "",
+                                      ),
+                                    };
+                                  })(session),
+                              })
+                            : virtualLane(deps),
                     ],
                   ];
     const outcomes = [];

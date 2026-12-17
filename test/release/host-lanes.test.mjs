@@ -32,6 +32,7 @@ import {
   restrictedLane,
   selectionIdle,
   trustedFixture,
+  trustOffLane,
   virtualLane,
   writeEvidence,
 } from "../../scripts/release/host-lanes.mjs";
@@ -1116,3 +1117,69 @@ test("link trust follows the editor's trusted-domain rules", () => {
   assert.equal(linkTrusted(SECURITY_DOC, ["not a domain"]), false);
   assert.equal(linkTrusted(SECURITY_DOC, []), false);
 });
+
+test("the trust-off lane requires the product's own refusal and nothing touched", () =>
+  scratch(async (root) => {
+    const driven = (overrides = {}) => ({
+      viewText: "Setu-TS Projects\nTurn on Workspace Trust",
+      launch: { offered: true, dialog: null, input: false },
+      bracket: [0, 1e12],
+      extensionHost: { pid: 1, tids: [1] },
+      editor: [1],
+      snapshot: [{ pid: 7, ppid: 1, cmdline: "zsh -il", tids: [7] }],
+      under: [7],
+      ...overrides,
+    });
+    const deps = (
+      run,
+      { activated = true, trace = "", open = false } = {},
+    ) => ({
+      ...fileDeps,
+      productActivated: async () => activated,
+      restoreFixture: async (name) => `/fx/${name}`,
+      portClosed: async () => !open,
+      scratch: (name) => join(root, name),
+      driveTrustOff: null,
+      hostRun: async (options) => {
+        assert.equal(options.workspace, "/fx/d04-deno");
+        await writeTrace(options, trace);
+        return { driven: run, dirs: { user: "/u" } };
+      },
+    });
+    const passed = await trustOffLane(deps(driven()));
+    assert.equal(passed.detail.activated, true);
+    assert.deepEqual(passed.detail.after.editorTooling, ["7 zsh -il"]);
+    await assert.rejects(
+      trustOffLane(
+        deps(
+          driven({ launch: { offered: true, dialog: "Launch?", input: true } }),
+        ),
+      ),
+      /Launch opened a modal \(Launch\?\); Launch asked for input/,
+    );
+    await assert.rejects(
+      trustOffLane(deps(driven(), { activated: false })),
+      /the product never activated/,
+    );
+    await assert.rejects(
+      trustOffLane(
+        deps(driven(), {
+          trace:
+            '1 5.000000 openat(AT_FDCWD, "/fx/d04-deno/deno.json", O_RDONLY) = 3',
+        }),
+      ),
+      /file access during refusal/,
+    );
+    await assert.rejects(
+      trustOffLane(deps(driven(), { open: true })),
+      /after the commands: ports 49191 are open/,
+    );
+    // Missing process data is read as nothing found, not as a pass of
+    // a stray: only the editor's descendants count as tooling.
+    const bare = await trustOffLane(
+      deps(
+        driven({ editor: undefined, snapshot: undefined, under: undefined }),
+      ),
+    );
+    assert.deepEqual(bare.detail.after.editorTooling, []);
+  }));

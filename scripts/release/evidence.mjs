@@ -12,6 +12,7 @@ export const CONTEXTS = [
   "trusted",
   "restricted",
   "virtual",
+  "trust-off",
   "web",
   "remote-ssh",
   "windows",

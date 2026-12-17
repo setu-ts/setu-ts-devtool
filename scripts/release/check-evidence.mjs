@@ -49,6 +49,12 @@ export function requiredRows(products = PRODUCTS) {
       path: `hosts/${product}/virtual.json`,
       ...desktop(product, "virtual"),
     });
+    // Workspace Trust off: the product must refuse by itself.
+    rows.push({
+      id: `${product} trust-off`,
+      path: `hosts/${product}/trust-off.json`,
+      ...desktop(product, "trust-off"),
+    });
     rows.push({
       id: `${product} normal cleanup`,
       path: `process/${product}-normal.json`,

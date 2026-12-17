@@ -35,6 +35,7 @@ import {
   profileArgument,
   profileSettings,
   restoreFixture,
+  seedTrust,
   startEditor,
   stopOwned,
   verifyInstalled,
@@ -122,18 +123,54 @@ test("the editor's version output and build identity", async () => {
   });
 });
 
-test("the fresh profile disables updates and telemetry; trust only for restricted", () => {
+test("the fresh profile disables updates and telemetry; Workspace Trust is on except for trust-off", () => {
   const trusted = profileSettings("trusted");
   assert.equal(trusted["telemetry.telemetryLevel"], "off");
   assert.equal(trusted["update.mode"], "none");
   assert.equal(trusted["extensions.autoCheckUpdates"], false);
   assert.equal(trusted["window.dialogStyle"], "custom");
-  assert.equal(trusted["security.workspace.trust.enabled"], false);
+  for (const context of ["trusted", "restricted", "virtual"])
+    assert.equal(
+      profileSettings(context)["security.workspace.trust.enabled"],
+      true,
+      context,
+    );
   assert.equal(
-    profileSettings("restricted")["security.workspace.trust.enabled"],
-    true,
+    profileSettings("trust-off")["security.workspace.trust.enabled"],
+    false,
   );
 });
+
+test("a trusted folder is seeded into the profile as the editor stores it", () =>
+  scratch(async (root) => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const user = join(root, "user");
+    await seedTrust(user, "/w/d04-deno");
+    // Seeding twice replaces the one entry.
+    await seedTrust(user, "/w/d04-node");
+    const db = new DatabaseSync(join(user, "User/globalStorage/state.vscdb"));
+    try {
+      const rows = db
+        .prepare("SELECT key, value FROM ItemTable")
+        .all()
+        .map(({ key, value }) => [key, JSON.parse(String(value))]);
+      assert.deepEqual(rows, [
+        [
+          "content.trust.model.key",
+          {
+            uriTrustInfo: [
+              {
+                uri: { $mid: 1, scheme: "file", path: "/w/d04-node" },
+                trusted: true,
+              },
+            ],
+          },
+        ],
+      ]);
+    } finally {
+      db.close();
+    }
+  }));
 
 test("the editor gets no development or tests path except the virtual provider", () => {
   const dirs = { user: "/u", extensions: "/e", provider: "/p" };
@@ -572,6 +609,8 @@ test("a host run installs, verifies, drives and waits for the editor to settle",
       waits: { exitMs: 100, settleMs: 1000, pollMs: 10 },
     });
     assert.deepEqual(run.driven, { driven: true });
+    // A virtual run seeds no trust.
+    assert.equal(log.seeded, undefined);
     // The untraced install gets no proxy; the traced editor does.
     assert.equal(log.editorEnv.HTTPS_PROXY, "http://127.0.0.1:7");
     assert.equal(log.installEnv.HTTPS_PROXY, undefined);
@@ -599,11 +638,16 @@ test("a host run installs, verifies, drives and waits for the editor to settle",
       reuse: run.dirs,
       cdpPort: 9,
       drive: again.drive,
-      io: again.io,
+      io: {
+        ...again.io,
+        seedTrust: async (user, folder) => (again.log.seeded = folder),
+      },
       wrap: (c, a) => ["strace", [c, ...a]],
       waits: { exitMs: 100, settleMs: 1000, pollMs: 10 },
     });
     assert.ok(!again.log.includes("install"));
+    // A trusted run's folder is trusted in its profile.
+    assert.equal(again.log.seeded, "/w");
   }));
 
 test("a host run refuses a live profile, reports survivors and keeps the editor log", () =>

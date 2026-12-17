@@ -200,6 +200,16 @@ export class FakeWorkbench {
       }
       case ".label-name":
         return { hasText: options.hasText };
+      case ".pane-header":
+        return { hasText: options.hasText };
+      case ".pane":
+        // Explorer view panes; `viewText` is the product view's body.
+        return new Locator(() =>
+          this.viewText === undefined ||
+          !matches("Setu-TS Projects", options.has?.hasText)
+            ? []
+            : [{ text: `Setu-TS Projects\n${this.viewText}` }],
+        );
       case ".quick-input-widget":
         return new Locator(
           visible(
