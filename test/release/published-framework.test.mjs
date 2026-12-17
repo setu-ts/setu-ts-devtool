@@ -45,6 +45,17 @@ test("the release set is the six packages at one exact registry version", () => 
     broken((r) => ({ ...r, tsx: "^4" })),
     /tsx is not an exact version/,
   );
+  for (const resolvedBefore of [
+    undefined,
+    "2026-11-07",
+    "2026-11-07T16:14:50Z",
+    "2026-13-40T99:99:99.000Z",
+  ])
+    assert.throws(
+      broken((r) => ({ ...r, resolvedBefore })),
+      /resolvedBefore is not an exact UTC time/,
+      String(resolvedBefore),
+    );
   assert.throws(
     broken((r) => ({ ...r, packages: r.packages.slice(1) })),
     /six framework packages/,

@@ -16,4 +16,5 @@ export const release = {
   tsx: "4.23.15",
   deno: "2.9.6",
   editor: "1.138.0",
+  resolvedBefore: "2026-11-07T16:14:50.087Z",
 };

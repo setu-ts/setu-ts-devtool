@@ -25,7 +25,10 @@ import { fileURLToPath } from "node:url";
 export const ID = "setu-ts.setu-ts-devtool";
 export const VERSION = "0.0.1";
 export const PRODUCTS = {
-  "code-oss": { appName: "Code - OSS", args: [] },
+  // Code - OSS keeps Workspace Trust in application-shared storage, outside
+  // the profile (by default the user's real ~/.vscode-oss-shared): each run
+  // gets its own --shared-data-dir, so it never reads or writes the user's.
+  "code-oss": { appName: "Code - OSS", args: [], sharedData: true },
   // Cursor can reopen a profile in its Agents (Grok Build) window, and its
   // onboarding covers the editor window with a Grok Build sign-in screen.
   // Its own --classic opens the editor window, where extensions, the status
@@ -37,6 +40,7 @@ export const PRODUCTS = {
     appName: "Cursor",
     args: ["--classic", "--skip-onboarding"],
     keepsRunning: true,
+    sharedData: false,
   },
 };
 export const CONTEXTS = ["trusted", "restricted", "virtual", "trust-off"];
@@ -115,14 +119,17 @@ export function profileSettings(context) {
 }
 
 /**
- * Records `folder` as trusted in a profile, as the editor does when a user
- * clicks Trust: its application storage (`User/globalStorage/state.vscdb`)
- * holds `content.trust.model.key`. A fresh Cursor profile trusts nothing,
- * so a trusted run opened in Restricted Mode without it.
+ * Records `folder` as trusted for a run, as the editor does when a user
+ * clicks Trust: `content.trust.model.key` in the store that product reads,
+ * Code - OSS's shared storage (`<shared>/sharedStorage/state.vscdb`) or
+ * Cursor's application storage (`<user>/User/globalStorage/state.vscdb`).
+ * A fresh, isolated run trusts nothing until then.
  */
-export async function seedTrust(userDir, folder) {
+export async function seedTrust(dirs, folder, { shared = false } = {}) {
   const { DatabaseSync } = await import("node:sqlite");
-  const dir = join(userDir, "User/globalStorage");
+  const dir = shared
+    ? join(dirs.shared, "sharedStorage")
+    : join(dirs.user, "User/globalStorage");
   await mkdir(dir, { recursive: true });
   const db = new DatabaseSync(join(dir, "state.vscdb"));
   try {
@@ -149,9 +156,11 @@ export function editorArgs({
   cdpPort,
   workspace,
   productArgs = [],
+  sharedData = false,
 }) {
   return [
     ...productArgs,
+    ...(sharedData ? ["--shared-data-dir", dirs.shared] : []),
     "--new-window",
     "--wait",
     "--skip-welcome",
@@ -463,6 +472,7 @@ export async function freshDirectories(scratch) {
     user: join(scratch, "user"),
     extensions: join(scratch, "extensions"),
     provider: join(scratch, "provider"),
+    shared: join(scratch, "shared"),
   };
   for (const dir of Object.values(dirs)) await mkdir(dir, { recursive: true });
   return dirs;
@@ -515,6 +525,7 @@ export async function hostRun({
   cdpPort,
   extraEnv = {},
   productArgs = [],
+  sharedData = false,
   drive,
   readEntries,
   timeoutMs = 600_000,
@@ -534,9 +545,13 @@ export async function hostRun({
     ...io,
   };
   const dirs = reuse ?? (await freshDirectories(scratch));
-  // A trusted run's folder is trusted, as its user would have trusted it.
-  if (context === "trusted" && workspace)
-    await (ops.seedTrust ?? seedTrust)(dirs.user, workspace);
+  // A run on a trusted folder (trusted, egress, crash, stress, the restricted
+  // control) has it trusted, as its user would have; the refusal contexts
+  // do not.
+  if (workspace && !["restricted", "virtual", "trust-off"].includes(context))
+    await (ops.seedTrust ?? seedTrust)(dirs, workspace, {
+      shared: sharedData,
+    });
   const env = editorEnvironment(process.env, extraEnv);
   if (!reuse) {
     await mkdir(join(dirs.user, "User"), { recursive: true });
@@ -558,7 +573,7 @@ export async function hostRun({
   if (context === "virtual") await ops.writeProvider(dirs.provider);
   const [command, args] = wrap(
     executable,
-    editorArgs({ context, dirs, cdpPort, workspace, productArgs }),
+    editorArgs({ context, dirs, cdpPort, workspace, productArgs, sharedData }),
   );
   const binaries = await (ops.editorBinaries ?? editorBinaries)(executable);
   const owned = () => ops.editorProcesses(dirs.user, "/proc", binaries);

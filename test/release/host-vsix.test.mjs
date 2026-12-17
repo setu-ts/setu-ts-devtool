@@ -144,11 +144,26 @@ test("the fresh profile disables updates and telemetry; Workspace Trust is on ex
 test("a trusted folder is seeded into the profile as the editor stores it", () =>
   scratch(async (root) => {
     const { DatabaseSync } = await import("node:sqlite");
-    const user = join(root, "user");
-    await seedTrust(user, "/w/d04-deno");
+    const dirs = { user: join(root, "user"), shared: join(root, "shared") };
+    await seedTrust(dirs, "/w/d04-deno");
     // Seeding twice replaces the one entry.
-    await seedTrust(user, "/w/d04-node");
-    const db = new DatabaseSync(join(user, "User/globalStorage/state.vscdb"));
+    await seedTrust(dirs, "/w/d04-node");
+    // Code - OSS reads trust from its shared storage, outside the profile.
+    await seedTrust(dirs, "/w/oss", { shared: true });
+    const shared = new DatabaseSync(
+      join(root, "shared/sharedStorage/state.vscdb"),
+    );
+    try {
+      assert.match(
+        String(shared.prepare("SELECT value FROM ItemTable").get().value),
+        /"path":"\/w\/oss"/,
+      );
+    } finally {
+      shared.close();
+    }
+    const db = new DatabaseSync(
+      join(root, "user/User/globalStorage/state.vscdb"),
+    );
     try {
       const rows = db
         .prepare("SELECT key, value FROM ItemTable")
@@ -218,6 +233,16 @@ test("the editor gets no development or tests path except the virtual provider",
     "--new-window",
   ]);
   assert.deepEqual(PRODUCTS["code-oss"].args, []);
+  // Code - OSS's shared storage is the run's own, never the user's.
+  const oss = editorArgs({
+    context: "trusted",
+    dirs: { ...dirs, shared: "/s" },
+    cdpPort: 1,
+    workspace: "/w",
+    sharedData: PRODUCTS["code-oss"].sharedData,
+  });
+  assert.deepEqual(oss.slice(0, 2), ["--shared-data-dir", "/s"]);
+  assert.equal(PRODUCTS.cursor.sharedData, false);
 });
 
 test("the editor environment drops editor IPC and proxies, then adds the run's", () => {
@@ -505,6 +530,7 @@ test("fresh directories, and install through the editor's own CLI", () =>
       "user",
       "extensions",
       "provider",
+      "shared",
     ]);
     const calls = [];
     installVsix(
@@ -640,14 +666,15 @@ test("a host run installs, verifies, drives and waits for the editor to settle",
       drive: again.drive,
       io: {
         ...again.io,
-        seedTrust: async (user, folder) => (again.log.seeded = folder),
+        seedTrust: async (dirs, folder, options) =>
+          (again.log.seeded = [folder, options]),
       },
       wrap: (c, a) => ["strace", [c, ...a]],
       waits: { exitMs: 100, settleMs: 1000, pollMs: 10 },
     });
     assert.ok(!again.log.includes("install"));
     // A trusted run's folder is trusted in its profile.
-    assert.equal(again.log.seeded, "/w");
+    assert.deepEqual(again.log.seeded, ["/w", { shared: false }]);
   }));
 
 test("a host run refuses a live profile, reports survivors and keeps the editor log", () =>

@@ -1009,6 +1009,7 @@ async function main() {
       readEntries,
       cdpPort,
       productArgs: host.PRODUCTS[product].args,
+      sharedData: host.PRODUCTS[product].sharedData === true,
       ...options,
     });
     return run;

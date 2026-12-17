@@ -601,10 +601,19 @@ export async function freezeFixture(dir, runtime, release, env, run = exec) {
     );
     return { lock: "deno.lock", lockSha256: sha256(lock) };
   }
-  run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"], {
-    cwd: dir,
-    env,
-  });
+  // As of the release set's publication: the scaffold's ranges (tsx ^4.20.0)
+  // would otherwise float with every later registry release.
+  run(
+    "npm",
+    [
+      "install",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      `--before=${release.resolvedBefore}`,
+    ],
+    { cwd: dir, env },
+  );
   const lock = await readFile(join(dir, "package-lock.json"));
   const parsed = JSON.parse(lock.toString("utf8"));
   checkLock(parsed, release, [

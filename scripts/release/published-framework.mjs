@@ -57,6 +57,15 @@ export function checkRelease(release, pin) {
   for (const key of ["node", "npm", "tsx", "deno", "editor"])
     if (!SEMVER.test(release?.[key] ?? ""))
       problems.push(`release ${key} is not an exact version`);
+  // Fixtures resolve as of the release set's last publish, so a later
+  // registry release (tsx 4.23.16) cannot change them.
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(
+      release?.resolvedBefore ?? "",
+    ) ||
+    Number.isNaN(Date.parse(release.resolvedBefore))
+  )
+    problems.push("release resolvedBefore is not an exact UTC time");
   const names = (release?.packages ?? []).map(({ name }) => name);
   if (JSON.stringify(names) !== JSON.stringify(PACKAGES))
     problems.push("release packages are not the six framework packages");

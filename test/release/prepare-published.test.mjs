@@ -626,9 +626,11 @@ test("installing a fixture freezes its own lock and records its hash", () =>
         "node_modules/tsx": { version: tsx },
       },
     });
+    const installs = [];
     const install =
       (tsx, bin = true) =>
-      () => {
+      (command, args) => {
+        installs.push([command, ...args]);
         require_mkdir(join(node, "node_modules/.bin"));
         require_write(
           join(node, "package-lock.json"),
@@ -646,6 +648,15 @@ test("installing a fixture freezes its own lock and records its hash", () =>
       install("4.23.15"),
     );
     assert.equal(result.lock, "package-lock.json");
+    // Resolved as of the release set's publication, never the registry's now.
+    assert.deepEqual(installs[0], [
+      "npm",
+      "install",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      "--before=2026-11-07T16:14:50.087Z",
+    ]);
     await rm(join(node, "node_modules"), { recursive: true });
     await assert.rejects(
       freezeFixture(node, "node", release, {}, install("4.23.15", false)),
