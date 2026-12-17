@@ -16,14 +16,15 @@ lists what was exercised and how.
 
 | Item        | Supported                                                                              |
 | ----------- | -------------------------------------------------------------------------------------- |
-| Editor      | Code - OSS 1.138.0, or Cursor 3.32.24 (VS Code 1.147.0) in its editor window; desktop  |
+| Editor      | Code - OSS 1.138.0, or Cursor 3.33.38 (VS Code 1.147.0) in its editor window; desktop  |
 | System      | Linux x64                                                                              |
-| Workspace   | A trusted, local folder (`file:`)                                                      |
+| Workspace   | A trusted, local folder (`file:`), with Workspace Trust turned on                      |
 | Application | Setu-TS 0.12.0 on Deno 2.9.6, or on Node 24 (24.22.1 or later) with npm 11 under `tsx` |
 | Project     | Standalone, or a member of a Setu-TS workspace                                         |
 
 Everything else is refused before the extension reads your project or starts
-anything: Restricted Mode, virtual and web workspaces, remote windows
+anything: Workspace Trust turned off (`security.workspace.trust.enabled`, which
+Cursor ships off), Restricted Mode, virtual and web workspaces, remote windows
 (Remote-SSH, WSL, containers, Codespaces), Windows and macOS. Bun projects, and
 a Setu-TS workspace nested inside another npm workspace, are refused too. The
 refusal in remote windows (Remote-SSH, WSL, containers, Codespaces), Windows
@@ -64,7 +65,9 @@ install its dependencies first; the extension never runs `npm install`.
 
 ## Use
 
-1. Open the project folder and trust it. **Setu-TS Projects** in the Explorer
+1. Turn on Workspace Trust if your editor has it off (in Cursor, set
+   `security.workspace.trust.enabled` to `true`), then open the project folder
+   and trust it. **Setu-TS Projects** in the Explorer
    lists what was found; run **Setu-TS: Refresh Projects** to look again.
 2. Run **Setu-TS: Select Project** and pick one. Selecting runs nothing.
 3. Run **Setu-TS: Launch**. For a standalone project, enter the diagnostics
@@ -128,6 +131,9 @@ against other software running as you. See the
 - Streamed response completion is not timed; durations are inclusive elapsed
   time. Graph edges show declared composition, not observed calls. Identities
   are local to one application instance.
+- An editor started with `--disable-workspace-trust` treats every folder as
+  trusted without changing the setting; the extension cannot detect that, so do
+  not start it that way.
 - In Cursor, closing the window does not quit the editor (it stays up for its
   agents); the application still stops when the window closes.
 - If the editor or its extension host crashes, application processes may keep

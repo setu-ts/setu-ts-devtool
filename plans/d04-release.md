@@ -21,7 +21,7 @@ remote attachment, source inspection, application-output capture, or automatic
 launch/restart.
 
 The first support claim is **Linux x64 desktop Code OSS 1.138.0 and Cursor
-3.32.24 (VS Code 1.147.0 base) in its editor window, local `file:` workspaces, and Setu-TS 0.12.0 applications on Deno 2.9.6
+3.33.38 (VS Code 1.147.0 base) in its editor window, with Workspace Trust on, local `file:` workspaces, and Setu-TS 0.12.0 applications on Deno 2.9.6
 or on Node 24 (from 24.22.1) with npm 11 under `tsx`**, standalone or as a
 workspace member. Bun projects, and a Setu-TS workspace nested inside another
 npm workspace, are refused. Browser, remote/SSH/WSL/container/Codespaces,
@@ -56,7 +56,7 @@ that reach the launch"). Since `v0.9.0` the framework publishes only to npm.
 | `tsx`                         | `4.23.15`        | Node fixtures' TypeScript runner, at the framework lock's version (_develop_)         |
 | Deno                          | `2.9.6`          | Inspected Deno application runtime                                                    |
 | Code OSS                      | `1.138.0`        | Independently identified installed-extension host                                     |
-| Cursor                        | `3.32.24`        | Independently identified installed-extension host (VS Code `1.147.0` base)            |
+| Cursor                        | `3.33.38`        | Independently identified installed-extension host (VS Code `1.147.0` base)            |
 
 `scripts/framework-release.json` commits exactly those package names, versions,
 the source commit and the Node, npm, tsx and Deno versions. `package-lock.json`
@@ -736,7 +736,17 @@ a separate, explicitly authorized action.
    from the running editor), and it stays up after its last window (recorded,
    not failed). Candidate `7490640f` audits clean, reproduces at `fecd07f`,
    and every Code - OSS and Cursor row passes: 24 pass, 0 fail, 0 open.
-   Remaining: the renewed independent review.
+   Remaining: the renewed independent review. Then, 2026-12-17, Cursor had
+   updated itself to 3.33.38, and the maintainer chose to requalify on it.
+   Cursor 3.33 ships Workspace Trust off, so every folder counts as trusted
+   and the trust refusal never applied; at the maintainer's decision the
+   product now refuses unless `security.workspace.trust.enabled` is exactly
+   true (a product change, `473527d`). A new required row per product,
+   trust-off, proves the refusal installed: the product activates, its view
+   shows the refusal, Launch opens nothing, no Setu-TS file is read and no
+   port or supervisor appears. The harness had run every trusted lane with
+   trust off; they now run with it on, the fixture folder seeded as trusted
+   in the fresh profile as a user's Trust click records it.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive
