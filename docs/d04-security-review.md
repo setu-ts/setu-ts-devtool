@@ -252,6 +252,23 @@ the driver declines by exact text and records; its product trusts
 `github.com`, so the documentation link opens without a dialog, which the lane
 derives from the running editor rather than from the product's name.
 
+**2026-12-17 — Cursor 3.33.38 and Workspace Trust.** Cursor updated itself
+and ships `security.workspace.trust.enabled` off, under which every folder
+counts as trusted. At the maintainer's decision the product now refuses
+unless that setting is exactly true (`473527d`, the one product change since
+the last review; unit and activation tests prove it, and the new trust-off
+row proves it installed on both products). Two harness facts the reviewer
+should know: Code - OSS 1.138 keeps trust in application-shared storage
+outside the profile, so earlier Code - OSS runs had read the user's real
+trust list (`~/Projects` trusted) and ran trusted lanes with trust off; each
+run now has its own `--shared-data-dir` and trust on, with its folder seeded
+as trusted. And fixtures now resolve as of the release set's publication
+(`npm --before`), after `tsx` 4.23.16 floated into a fresh preparation. New
+candidate `682c03fedeb046bb976f172c5f625c6a6a363382eab617a0f262eced85612d0c`,
+26 pass, 0 fail, 0 open from `0a69ddb`. An editor started with
+`--disable-workspace-trust` disables trust without the setting and is not
+detectable by an extension; it is documented.
+
 Also found on the real editor and fixed in the harness: the palette lists
 commands as of the query's last change (now re-entered while polling); Select
 can open before discovery finishes (now reopened until the project is listed);

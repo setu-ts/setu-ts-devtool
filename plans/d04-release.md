@@ -746,7 +746,13 @@ a separate, explicitly authorized action.
    shows the refusal, Launch opens nothing, no Setu-TS file is read and no
    port or supervisor appears. The harness had run every trusted lane with
    trust off; they now run with it on, the fixture folder seeded as trusted
-   in the fresh profile as a user's Trust click records it.
+   in the fresh profile as a user's Trust click records it. Code - OSS keeps
+   trust in shared storage outside the profile (the user's real one by
+   default), so each run now has its own `--shared-data-dir`; fixtures
+   resolve as of the release set's publication (`npm --before`), after `tsx`
+   4.23.16 floated into a fresh preparation. Candidate `682c03fe` audits
+   clean, reproduces at `0a69ddb`, and every row passes: 26 pass, 0 fail,
+   0 open. Remaining: the renewed independent review.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive
