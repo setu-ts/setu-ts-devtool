@@ -294,3 +294,53 @@ test("a selected Node project that becomes a Deno project before launch is refus
     await rm(fixture.root, { recursive: true, force: true });
   }
 });
+
+test("an editor with Workspace Trust off is refused, and turning it off stops a live session", async () => {
+  const fixture = await preparedProject(true),
+    ctx = context();
+  editor.workspace.workspaceFolders = [
+    { uri: { scheme: "file", fsPath: fixture.root } },
+  ];
+  editor.state.trustEnabled = false;
+  const api = activate(ctx);
+  const status = editor.statusItems.at(-1)!;
+  try {
+    // Off (Cursor's default): nothing is discovered, selected or launched.
+    await editor.commands.executeCommand("setuDevtool.refresh");
+    assert.equal(api.projectIds().length, 0);
+    assert.match(api.rows()[0] ?? "", /Turn on Workspace Trust/);
+    const asked = editor.state.details.length;
+    await editor.commands.executeCommand("setuDevtool.launch");
+    assert.equal(editor.state.details.length, asked, "no launch modal");
+    // A value that is not exactly true is not enforcement.
+    editor.setTrustEnabled("true");
+    await editor.commands.executeCommand("setuDevtool.refresh");
+    assert.equal(api.projectIds().length, 0);
+    // On: the project is discovered and launches.
+    editor.setTrustEnabled(true);
+    await select(api);
+    assert.ok(api.projectIds().length > 0);
+    editor.state.confirmation = "Launch";
+    await editor.commands.executeCommand("setuDevtool.launch");
+    for (let i = 0; i < 100 && status.text !== "Setu: Live"; i++)
+      await delay(50);
+    assert.equal(status.text, "Setu: Live");
+    // Another setting changing leaves the session alone.
+    editor.configurationChanged.fire({ affectsConfiguration: () => false });
+    assert.equal(status.text, "Setu: Live");
+    // Off while Live: the session stops and the list is cleared.
+    editor.setTrustEnabled(false);
+    for (let i = 0; i < 100 && status.text === "Setu: Live"; i++)
+      await delay(50);
+    assert.notEqual(status.text, "Setu: Live");
+    assert.equal(api.projectIds().length, 0);
+    assert.equal(api.selected(), undefined);
+    assert.match(api.rows()[0] ?? "", /Turn on Workspace Trust/);
+  } finally {
+    editor.state.trustEnabled = true;
+    editor.state.confirmation = undefined;
+    await deactivate();
+    for (const d of ctx.subscriptions) d.dispose();
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});

@@ -39,6 +39,9 @@ export const Uri = {
 export const workspaceChanged = new EventEmitter<void>(),
   visibility = new EventEmitter<{ visible: boolean }>();
 export const fileChanged = new EventEmitter<void>();
+export const configurationChanged = new EventEmitter<{
+  affectsConfiguration(section: string): boolean;
+}>();
 interface TestPanel {
   readonly webview: {
     html: string;
@@ -59,6 +62,8 @@ interface TestPanel {
   readonly messages: unknown[];
 }
 export const panels: TestPanel[] = [];
+/** Every status bar item the extension created, newest last. */
+export const statusItems: { text: string }[] = [];
 export const opened: unknown[] = [];
 export const state: {
   input: string | undefined;
@@ -70,6 +75,7 @@ export const state: {
   setting: string | undefined;
   inputCheck: ((text: string) => unknown) | undefined;
   watchError: boolean;
+  trustEnabled: unknown;
 } = {
   input: undefined,
   confirmation: undefined,
@@ -80,12 +86,26 @@ export const state: {
   setting: undefined,
   inputCheck: undefined,
   watchError: false,
+  trustEnabled: true,
 };
+/** Changes security.workspace.trust.enabled and fires the editor's event. */
+export function setTrustEnabled(value: unknown): void {
+  state.trustEnabled = value;
+  configurationChanged.fire({
+    affectsConfiguration: (section) =>
+      section === "security.workspace.trust.enabled",
+  });
+}
 export const workspace = {
   isTrusted: true,
   workspaceFolders: [] as { uri: { scheme: string; fsPath: string } }[],
   onDidChangeWorkspaceFolders: workspaceChanged.event,
-  getConfiguration: () => ({
+  onDidChangeConfiguration: configurationChanged.event,
+  getConfiguration: (section?: string) => ({
+    get: (key: string) =>
+      section === "security" && key === "workspace.trust.enabled"
+        ? state.trustEnabled
+        : undefined,
     inspect: () => ({
       globalValue: state.setting,
       workspaceValue: "/untrusted/workspace-override",
@@ -151,13 +171,17 @@ export const window = {
       onDidChangeVisibility: visibility.event,
     };
   },
-  createStatusBarItem: () => ({
-    text: "",
-    tooltip: "",
-    command: "",
-    show() {},
-    dispose() {},
-  }),
+  createStatusBarItem: () => {
+    const item = {
+      text: "",
+      tooltip: "",
+      command: "",
+      show() {},
+      dispose() {},
+    };
+    statusItems.push(item);
+    return item;
+  },
   createWebviewPanel: () => {
     const disposed = new EventEmitter<void>(),
       viewState = new EventEmitter<void>(),

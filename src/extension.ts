@@ -33,6 +33,11 @@ export function activate(context: vscode.ExtensionContext): {
   let inspection: InspectionPanel | undefined;
   const guard = () =>
     refusal({
+      // Only an explicit true counts as enforced.
+      trustEnabled:
+        vscode.workspace
+          .getConfiguration("security")
+          .get<boolean>("workspace.trust.enabled") === true,
       trusted: vscode.workspace.isTrusted,
       desktop: vscode.env.uiKind === vscode.UIKind.Desktop,
       remote: vscode.env.remoteName !== undefined,
@@ -198,6 +203,21 @@ export function activate(context: vscode.ExtensionContext): {
     ),
     tree.onDidChangeVisibility((event) => {
       if (event.visible && !sample) void refresh();
+    }),
+    // Workspace Trust turned off while running: stop and forget everything.
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (!event.affectsConfiguration("security.workspace.trust.enabled"))
+        return;
+      const reason = guard();
+      if (!reason) return;
+      void session.stop();
+      uiGeneration++;
+      if (debounce) clearTimeout(debounce);
+      debounce = undefined;
+      queue.invalidate();
+      clearWatchers();
+      clear(reason);
+      sample = false;
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       const activeRoot = session.activeRoot;

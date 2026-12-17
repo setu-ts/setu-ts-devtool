@@ -1,4 +1,6 @@
 export interface HostContext {
+  /** The editor enforces Workspace Trust (`security.workspace.trust.enabled`). */
+  readonly trustEnabled: boolean;
   readonly trusted: boolean;
   readonly desktop: boolean;
   readonly remote: boolean;
@@ -6,6 +8,10 @@ export interface HostContext {
   readonly schemes: readonly string[];
 }
 export function refusal(context: HostContext): string | undefined {
+  // With Workspace Trust off every folder counts as trusted (Cursor ships it
+  // off), so the trust refusal would never apply: refuse until it is on.
+  if (!context.trustEnabled)
+    return "Turn on Workspace Trust (security.workspace.trust.enabled) to use this extension.";
   if (!context.trusted)
     return "Trust this workspace before discovering projects.";
   if (
