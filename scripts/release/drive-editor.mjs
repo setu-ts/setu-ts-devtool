@@ -469,7 +469,14 @@ export const PICK_PLACEHOLDER = "Select a project (does not launch it)";
  * palette (Cursor) lists other commands for the Select title, so rows alone
  * do not say which list is open.
  */
-export async function projectList(page, what = "the project list") {
+export async function projectList(
+  page,
+  what = "the project list",
+  { allowEmpty = false, timeoutMs } = {},
+) {
+  // An empty pick (discovery found nothing yet) is an answer only when the
+  // caller can act on it; it is read once the pick has had a moment to fill.
+  let emptySince = null;
   return until(
     async () => {
       const input = page.locator(".quick-input-widget input.input");
@@ -480,31 +487,37 @@ export async function projectList(page, what = "the project list") {
           .locator(".quick-input-widget .monaco-list-row .label-name")
           .allInnerTexts()
       ).map((row) => row.trim());
-      return rows.length ? rows : undefined;
+      if (rows.length) return rows;
+      if (!allowEmpty) return undefined;
+      emptySince ??= Date.now();
+      return Date.now() - emptySince >= timeouts.refresh ? [] : undefined;
     },
-    { what },
+    { what, ...(timeoutMs ? { timeoutMs } : {}) },
   );
 }
 
 /** Selects a project through the real Select command's quick pick. */
 export async function selectProject(page, label) {
-  if (!(await runCommand(page, "refresh")))
-    throw new Error("The palette has no Refresh command");
-  // Discovery finishes in the background (slower under a trace): reopen
-  // Select until it lists the project.
+  // Discovery is bounded and slower under a trace: until Select lists the
+  // project, refresh again, as a user would.
   let lastListed = null;
   await until(
     async () => {
+      if (!(await runCommand(page, "refresh")))
+        throw new Error("The palette has no Refresh command");
       await sleep(timeouts.refresh);
       if (!(await runCommand(page, "select")))
         throw new Error("The palette has no Select command");
-      const listed = await projectList(page);
+      const listed = await projectList(page, "the project list", {
+        allowEmpty: true,
+        timeoutMs: timeouts.widget,
+      });
       if (listed.includes(label)) return true;
       lastListed = listed;
       await page.keyboard.press("Escape");
       return undefined;
     },
-    { timeoutMs: timeouts.ui, what: `${label} in the project list` },
+    { timeoutMs: timeouts.capture, what: `${label} in the project list` },
   ).catch((error) => {
     throw new Error(
       `${error.message}; it listed ${JSON.stringify(lastListed)}`,

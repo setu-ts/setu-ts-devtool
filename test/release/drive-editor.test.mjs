@@ -962,3 +962,35 @@ test("trust turned on without a restart: the prompt is declined and the product 
     /offers no way to decline/,
   );
 });
+
+test("an empty project list leads to another Refresh, not a failure", async () => {
+  // Discovery finds nothing on the first Refresh (slow, under a trace),
+  // then the project on the next.
+  const options = { projects: [] };
+  let refreshes = 0;
+  const { ui } = product({
+    ...options,
+    commands: {
+      [TITLES.refresh]: () => {
+        if (++refreshes === 2) options.projects = ["d04-deno"];
+      },
+      [TITLES.select]: () =>
+        ui.showQuickPick(options.projects, (label) => (ui.selected = label)),
+    },
+  });
+  await selectProject(ui, "d04-deno");
+  assert.equal(ui.selected, "d04-deno");
+  assert.ok(refreshes >= 2);
+  // Never listed: the error says what Select showed.
+  const never = product({
+    commands: {
+      [TITLES.select]: () => never.ui.showQuickPick([], () => {}),
+    },
+  });
+  await assert.rejects(
+    selectProject(never.ui, "d04-deno"),
+    /d04-deno in the project list.*it listed \[\]/,
+  );
+  // The activation proof still needs a non-empty list.
+  await assert.rejects(projectList(never.ui), /the project list/);
+});
