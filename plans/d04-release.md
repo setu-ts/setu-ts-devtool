@@ -767,8 +767,9 @@ a separate, explicitly authorized action.
    found S1 and S3 resolved, nothing blocking, and reported T1 (a folder
    trusted after the first 30 seconds asks for a restart) with T2–T3 in the
    docs. Answered with wording and documentation (`2d310ca`); candidate
-   `caf42c77` passes every row. Remaining: the maintainer's decision on a
-   further review, then the release.
+   `caf42c77` passes every row. The maintainer decided on 2026-12-22 that
+   this wording and documentation change needs no further independent
+   review. Remaining: the release.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive

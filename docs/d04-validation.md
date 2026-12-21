@@ -198,8 +198,9 @@ that the row's evidence now answers; the next review decides each disposition.
 
 ## Release decision
 
-**Releasable for the stated scope, pending the maintainer's decision on a
-further review.** The independent re-review of `98fb9913` found S1 and S3
-resolved and no blocking defect; `caf42c77` differs from it only in the
-wording of one refusal and in the README, and passes every row. Creating the
+**Releasable for the stated scope.** The independent re-review of `98fb9913`
+found S1 and S3 resolved and no blocking defect; `caf42c77` differs from it
+only in the wording of one refusal and in the README, and passes every row.
+The maintainer decided on 2026-12-22 that this difference needs no further
+independent review. Creating the
 GitHub release remains a separate, explicitly authorized action.
