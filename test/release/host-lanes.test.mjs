@@ -1123,8 +1123,14 @@ test("the trust-off lane requires the product's own refusal and nothing touched"
     const driven = (overrides = {}) => ({
       viewText: "Setu-TS Projects\nTurn on Workspace Trust",
       launch: { offered: true, dialog: null, input: false },
+      startup: ["*"],
       turnedOn: {
         restartPrompt: "A setting has changed that requires a restart",
+        viewText: "Restart the editor to apply the Workspace Trust change.",
+        launch: { offered: true, dialog: null, input: false },
+      },
+      hostRestarted: {
+        extensionHost: { pid: 2, tids: [2] },
         viewText: "Restart the editor to apply the Workspace Trust change.",
         launch: { offered: true, dialog: null, input: false },
       },
@@ -1181,6 +1187,33 @@ test("the trust-off lane requires the product's own refusal and nothing touched"
     await assert.rejects(
       trustOffLane(deps(driven({ turnedOn: undefined }))),
       /no turned on, not restarted phase/,
+    );
+    // Review S1: the product starts with the editor, and an extension-host
+    // restart is not a restart of the editor.
+    assert.deepEqual(passed.detail.startup, ["*"]);
+    await assert.rejects(
+      trustOffLane(
+        deps(
+          driven({
+            hostRestarted: {
+              launch: { offered: true, dialog: null, input: true },
+            },
+          }),
+        ),
+      ),
+      /Launch asked for input extension host restarted/,
+    );
+    await assert.rejects(
+      trustOffLane(deps(driven({ hostRestarted: undefined }))),
+      /no extension host restarted phase/,
+    );
+    await assert.rejects(
+      trustOffLane(deps(driven({ startup: ["onCommand"] }))),
+      /did not activate at the editor's start \(onCommand\)/,
+    );
+    await assert.rejects(
+      trustOffLane(deps(driven({ startup: undefined }))),
+      /did not activate at the editor's start \(no activation\)/,
     );
     assert.deepEqual(passed.detail.after.editorTooling, ["7 zsh -il"]);
     await assert.rejects(

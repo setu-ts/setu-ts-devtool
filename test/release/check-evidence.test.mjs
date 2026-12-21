@@ -64,6 +64,19 @@ const forRow = ({ product, context, preCandidate }, overrides = {}) =>
           detail: {},
         }
       : {}),
+    ...(context === "trust-off"
+      ? {
+          detail: {
+            runtime: {
+              appName: APPS[product] ?? null,
+              buildKey: `build-${product}`,
+            },
+            startup: ["*"],
+            turnedOn: { launch: { dialog: null } },
+            hostRestarted: { launch: { dialog: null } },
+          },
+        }
+      : {}),
     ...overrides,
   });
 
@@ -143,6 +156,27 @@ test("a row passes only with valid, passing evidence for the candidate and relea
   // Rows without an editor ignore the runtime; pre-candidate rows may omit it.
   const web = requiredRows().find(({ id }) => id === "web refusal");
   assert.equal(rowStatus(web, forRow(web), context).status, "pass");
+  // Review S3: a trust-off record needs every phase the lane drives.
+  const off = requiredRows().find(({ id }) => id === "cursor trust-off");
+  const full = forRow(off);
+  assert.equal(rowStatus(off, full, context).status, "pass");
+  const { startup, turnedOn, hostRestarted, ...earlier } = full.detail;
+  assert.deepEqual(
+    rowStatus(off, forRow(off, { detail: earlier }), context).problems,
+    [
+      "no activation at the editor's start",
+      "no turnedOn phase",
+      "no hostRestarted phase",
+    ],
+  );
+  assert.deepEqual(
+    rowStatus(
+      off,
+      forRow(off, { detail: { ...full.detail, startup: ["onCommand"] } }),
+      context,
+    ).problems,
+    ["no activation at the editor's start"],
+  );
   const pre = requiredRows().find(({ id }) => id === "Bun lock refusal");
   assert.equal(rowStatus(pre, forRow(pre), context).status, "pass");
   assert.equal(

@@ -999,20 +999,31 @@ export async function revalidatedCleanup(
  * in the profile's extension-host log.
  */
 export async function productActivated(userDir) {
+  return (await productActivations(userDir)).length > 0;
+}
+
+/**
+ * The events the product was activated by, from the profile's extension-host
+ * logs: `*` when the editor started it (review S1), `onCommand` and the
+ * like when something activated it later.
+ */
+export async function productActivations(userDir) {
   const logs = join(userDir, "logs");
+  const events = [];
+  const line = new RegExp(
+    `_doActivateExtension ${ID.replaceAll(".", "\\.")}[, ][^\\n]*`,
+    "g",
+  );
   for (const session of await readdir(logs).catch(() => []))
     for (const window of await readdir(join(logs, session)).catch(() => [])) {
       const text = await readFile(
         join(logs, session, window, "exthost", "exthost.log"),
         "utf8",
       ).catch(() => "");
-      if (
-        text.includes(`_doActivateExtension ${ID},`) ||
-        text.includes(`_doActivateExtension ${ID} `)
-      )
-        return true;
+      for (const [found] of text.matchAll(line))
+        events.push(/activationEvent: '([^']*)'/.exec(found)?.[1] ?? "");
     }
-  return false;
+  return events;
 }
 
 /**

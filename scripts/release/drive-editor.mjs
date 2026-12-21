@@ -14,6 +14,8 @@ export const TITLES = {
   inspect: "Setu-TS: Open Inspection",
   // The editor's own command for the product's Explorer view.
   projectsView: "Explorer: Focus on Setu-TS Projects View",
+  // The editor's own command; it asks nothing (review S1, scenario B).
+  restartHost: "Developer: Restart Extension Host",
 };
 
 /** The refusal an editor with Workspace Trust off gets from the product. */
@@ -69,6 +71,27 @@ export async function trustTurnedOnWorkflow(page, turnOn) {
       page,
       RESTART_MESSAGE,
       "the restart refusal in the projects view",
+    )),
+  };
+}
+
+/**
+ * Review S1: after the declined restart, Developer: Restart Extension Host
+ * starts the product again in the same run of the editor, which still does
+ * not enforce the new setting. `newHost()` waits for the new extension host;
+ * the product must still refuse until the editor restarts.
+ */
+export async function hostRestartedWorkflow(page, newHost) {
+  if (!(await runCommand(page, "restartHost")))
+    throw new Error("The palette has no Developer: Restart Extension Host");
+  const extensionHost = await newHost();
+  await sleep(timeouts.restart);
+  return {
+    extensionHost,
+    ...(await refusedWorkflow(
+      page,
+      RESTART_MESSAGE,
+      "the restart refusal after the extension host restarted",
     )),
   };
 }

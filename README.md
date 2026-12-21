@@ -32,6 +32,12 @@ and macOS is unit-tested only; it has not been exercised in an installed
 editor. Microsoft Visual Studio Code and Cursor's Agents (Grok Build) window
 have not been tested.
 
+Turning Workspace Trust on takes effect only when the editor restarts. Until
+then the extension refuses, even after Developer: Reload Window or Developer:
+Restart Extension Host. Installed or enabled while the editor is running, it
+also asks for a restart before its first use. Cursor keeps running after its
+last window closes: quit it before starting it again.
+
 ## Install
 
 Download `setu-ts-devtool-0.0.1.vsix` and `setu-ts-devtool-0.0.1.sha256` from

@@ -342,11 +342,17 @@ export async function trustOffLane(deps) {
     drive: deps.driveTrustOff,
     wrap: fileTracing(trace),
   });
-  const { launch, turnedOn } = run.driven;
+  const { launch, turnedOn, hostRestarted, startup = [] } = run.driven;
   const problems = [];
+  // Review S1: the product must see the setting the editor started with.
+  if (!startup.includes("*"))
+    problems.push(
+      `the product did not activate at the editor's start (${startup.join(", ") || "no activation"})`,
+    );
   for (const [phase, result] of [
     ["trust off", launch],
     ["turned on, not restarted", turnedOn?.launch],
+    ["extension host restarted", hostRestarted?.launch],
   ]) {
     if (result === undefined) {
       problems.push(`no ${phase} phase`);
@@ -389,7 +395,9 @@ export async function trustOffLane(deps) {
     detail: {
       viewText: run.driven.viewText,
       launch,
+      startup,
       turnedOn,
+      hostRestarted,
       activated,
       files,
       after,
@@ -1485,6 +1493,23 @@ async function main() {
                                         what: "the extension host",
                                       },
                                     );
+                                    // Review S1: the product activates when
+                                    // the editor starts, before any command.
+                                    const startup = await drive.until(
+                                      async () => {
+                                        const events =
+                                          await host.productActivations(
+                                            session.dirs.user,
+                                          );
+                                        return events.length
+                                          ? events
+                                          : undefined;
+                                      },
+                                      {
+                                        timeoutMs: 30_000,
+                                        what: "the product's activation",
+                                      },
+                                    );
                                     const start = Date.now() / 1000;
                                     const result =
                                       await drive.trustOffWorkflow(page);
@@ -1510,12 +1535,37 @@ async function main() {
                                           );
                                         },
                                       );
+                                    // Review S1: an extension-host restart
+                                    // is not a restart of the editor.
+                                    const hostRestarted =
+                                      await drive.hostRestartedWorkflow(
+                                        page,
+                                        () =>
+                                          drive.until(
+                                            async () => {
+                                              const next =
+                                                await host.extensionHost(
+                                                  await session.owned(),
+                                                );
+                                              return next &&
+                                                next.pid !== extensionHost.pid
+                                                ? next
+                                                : undefined;
+                                            },
+                                            {
+                                              timeoutMs: 60_000,
+                                              what: "a new extension host",
+                                            },
+                                          ),
+                                      );
                                     const bracket = [start, Date.now() / 1000];
                                     // Read while the window is open: the
                                     // editor's processes are the tooling roots.
                                     return {
                                       ...result,
+                                      startup,
                                       turnedOn,
+                                      hostRestarted,
                                       bracket,
                                       extensionHost,
                                       editor: await session.owned(),

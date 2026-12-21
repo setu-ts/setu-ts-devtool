@@ -964,6 +964,32 @@ test("trust turned on without a restart: the prompt is declined and the product 
   );
 });
 
+import { hostRestartedWorkflow } from "../../scripts/release/drive-editor.mjs";
+
+test("after an extension-host restart the product still refuses until the editor restarts", async () => {
+  const restartText = "Restart the editor to apply the Workspace Trust change.";
+  let restarted = false;
+  const made = product({
+    commands: {
+      [TITLES.restartHost]: () => (restarted = true),
+      [TITLES.projectsView]: () => (made.ui.viewText = restartText),
+      [TITLES.launch]: () => {},
+    },
+  });
+  const result = await hostRestartedWorkflow(made.ui, async () => ({
+    pid: 9,
+  }));
+  assert.ok(restarted);
+  assert.deepEqual(result.extensionHost, { pid: 9 });
+  assert.match(result.viewText, RESTART_MESSAGE);
+  assert.equal(result.launch.dialog, null);
+  const missing = product();
+  await assert.rejects(
+    hostRestartedWorkflow(missing.ui, async () => ({})),
+    /no Developer: Restart Extension Host/,
+  );
+});
+
 test("an empty project list leads to another Refresh, not a failure", async () => {
   // Discovery finds nothing on the first Refresh (slow, under a trace),
   // then the project on the next.

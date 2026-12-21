@@ -20,6 +20,7 @@ export const manifest = {
   preview: true,
   engines: { vscode: "^1.138.0", node: ">=24" },
   main: "./dist/extension.cjs",
+  activationEvents: ["*"],
   extensionKind: ["ui"],
   capabilities: {
     untrustedWorkspaces: { supported: false },

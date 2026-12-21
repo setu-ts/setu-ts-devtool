@@ -40,6 +40,7 @@ export const MANIFEST_KEYS = [
   "repository",
   "engines",
   "main",
+  "activationEvents",
   "extensionKind",
   "categories",
   "capabilities",
@@ -130,7 +131,17 @@ export function runVsce(staging, out, options = {}) {
   } = options;
   const result = spawn(
     node,
-    [vsce, "package", "--no-dependencies", "--skip-license", "--out", out],
+    [
+      vsce,
+      "package",
+      "--no-dependencies",
+      "--skip-license",
+      // Activating at startup is deliberate: the extension must see the
+      // Workspace Trust setting this run of the editor started with (S1).
+      "--allow-star-activation",
+      "--out",
+      out,
+    ],
     {
       cwd: staging,
       env,

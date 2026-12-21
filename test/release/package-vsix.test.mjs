@@ -90,6 +90,7 @@ test("the packaged package.json keeps only manifest keys, in a fixed order", () 
   const text = projectManifest({
     scripts: {},
     main: "./m.cjs",
+    activationEvents: ["*"],
     version: "1",
     publisher: "p",
     name: "n",
@@ -102,6 +103,7 @@ test("the packaged package.json keeps only manifest keys, in a fixed order", () 
     "version",
     "engines",
     "main",
+    "activationEvents",
   ]);
   assert.ok(text.endsWith("}\n"));
   assert.throws(() => projectManifest({ name: "n" }), /lacks publisher/);
@@ -172,6 +174,7 @@ test("a VSCE failure, exit or signal stops packaging", () => {
     "package",
     "--no-dependencies",
     "--skip-license",
+    "--allow-star-activation",
     "--out",
     "/o.vsix",
   ]);

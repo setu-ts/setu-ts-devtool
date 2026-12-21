@@ -223,6 +223,9 @@ function checkManifests(files, failures) {
   expect("preview", manifest.preview, true);
   expect("engines.vscode", manifest.engines?.vscode, "^1.138.0");
   expect("main", manifest.main, "./dist/extension.cjs");
+  // Startup activation records the Workspace Trust setting the editor run
+  // started with (review S1); nothing narrower is allowed.
+  expect("activationEvents", manifest.activationEvents, ["*"]);
   expect("extensionKind", manifest.extensionKind, ["ui"]);
   expect("capabilities", manifest.capabilities, {
     untrustedWorkspaces: { supported: false },
@@ -235,7 +238,6 @@ function checkManifests(files, failures) {
     "c8",
     "private",
     "icon",
-    "activationEvents",
   ])
     if (manifest[key] !== undefined)
       failures.push(`package.json carries ${key}`);

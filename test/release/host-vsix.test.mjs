@@ -1132,7 +1132,10 @@ test("external cleanup signals only revalidated groups under the fixtures", asyn
     );
 });
 
-import { productActivated } from "../../scripts/release/host-vsix.mjs";
+import {
+  productActivated,
+  productActivations,
+} from "../../scripts/release/host-vsix.mjs";
 
 test("product activation is read from the profile's extension-host logs", () =>
   scratch(async (root) => {
@@ -1149,6 +1152,17 @@ test("product activation is read from the profile's extension-host logs", () =>
       "[info] ExtensionService#_doActivateExtension setu-ts.setu-ts-devtool, startup: false, activationEvent: 'onCommand'\n",
     );
     assert.equal(await productActivated(root), true);
+    // Which event activated it: the editor's start is "*" (review S1).
+    await writeFile(
+      log,
+      [
+        "[info] ExtensionService#_doActivateExtension setu-ts.setu-ts-devtool, startup: true, activationEvent: '*'",
+        "[info] ExtensionService#_doActivateExtension setu-ts.setu-ts-devtool startup",
+        "[info] ExtensionService#_doActivateExtension setu-tsXsetu-ts-devtool, activationEvent: 'x'",
+        "[info] ExtensionService#_doActivateExtension setu-ts.setu-ts-devtoolx, activationEvent: 'x'",
+      ].join("\n"),
+    );
+    assert.deepEqual(await productActivations(root), ["*", ""]);
   }));
 
 import { socketOwner } from "../../scripts/release/host-vsix.mjs";

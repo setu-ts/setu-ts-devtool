@@ -1,11 +1,16 @@
 export interface HostContext {
-  /** `security.workspace.trust.enabled` changed since this window started. */
-  readonly trustChanged: boolean;
   /**
-   * The editor enforces Workspace Trust: the setting was exactly true when
-   * this window started and still is.
+   * `security.workspace.trust.enabled` changed since this run of the editor
+   * started, or differs from the value it started with.
    */
+  readonly trustChanged: boolean;
+  /** The setting is exactly true now. */
   readonly trustEnabled: boolean;
+  /**
+   * The setting as this run of the editor started with it, or undefined when
+   * that cannot be known (the extension was not active when the run started).
+   */
+  readonly trustAtStart: boolean | undefined;
   readonly trusted: boolean;
   readonly desktop: boolean;
   readonly remote: boolean;
@@ -15,7 +20,11 @@ export interface HostContext {
 export function refusal(context: HostContext): string | undefined {
   // The editor applies a trust-setting change only after a restart; until
   // then its trust state no longer matches the setting (review R1).
-  if (context.trustChanged)
+  if (
+    context.trustChanged ||
+    (context.trustAtStart !== undefined &&
+      context.trustAtStart !== context.trustEnabled)
+  )
     return "Restart the editor to apply the Workspace Trust change.";
   // With Workspace Trust off every folder counts as trusted (Cursor ships it
   // off), so the trust refusal would never apply: refuse until it is on.
@@ -33,5 +42,9 @@ export function refusal(context: HostContext): string | undefined {
     return "This preview is currently qualified on Linux only.";
   if (context.schemes.length > 16)
     return "Select at most 16 workspace folders.";
+  // Started without the extension active (installed or enabled while the
+  // editor ran): whether trust is in effect cannot be known (review S1).
+  if (context.trustAtStart === undefined)
+    return "Restart the editor to finish enabling this extension.";
   return undefined;
 }

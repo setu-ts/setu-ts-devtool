@@ -16,6 +16,9 @@
     "node": ">=24"
   },
   "main": "./dist/extension.cjs",
+  "activationEvents": [
+    "*"
+  ],
   "extensionKind": [
     "ui"
   ],

@@ -327,6 +327,13 @@ test("package.json, vsixmanifest and content types", async () => {
   );
   await fails(await json((m) => ({ ...m, scripts: {} })), /carries scripts/);
   await fails(await json((m) => ({ ...m, capabilities: {} })), /capabilities/);
+  // Startup activation only: a lazy event would miss the trust setting the
+  // editor started with (review S1).
+  for (const activationEvents of [undefined, ["onView:setuDevtool.projects"]])
+    await fails(
+      await json((m) => ({ ...m, activationEvents })),
+      /activationEvents/,
+    );
   await fails(
     await canonical(edit("extension/package.json", () => "{")),
     /is not JSON/,

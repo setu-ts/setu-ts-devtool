@@ -139,6 +139,16 @@ export function rowStatus(row, record, { candidate, releaseSha256 }) {
     )
       problems.push("incomplete editor versions");
   }
+  // A trust-off record must hold every phase the lane drives (review S3):
+  // a record from an earlier harness lacks them.
+  if (row.context === "trust-off") {
+    const detail = record.detail ?? {};
+    if (!detail.startup?.includes?.("*"))
+      problems.push("no activation at the editor's start");
+    for (const phase of ["turnedOn", "hostRestarted"])
+      if (detail[phase]?.launch === undefined)
+        problems.push(`no ${phase} phase`);
+  }
   return {
     ...row,
     status: problems.length ? "fail" : "pass",
