@@ -542,3 +542,101 @@ in the harness: Select retried without refreshing, so one slow discovery left
 the pick empty (`b1b3076`); and refreshing on each retry let an earlier
 Refresh land after the pick and clear the selection, so Launch failed
 (`9426121`). Neither touches the product.
+
+## Candidate `6706a910`: re-review, 2026-12-21
+
+The independent re-review follows, recorded verbatim.
+
+### Decision
+
+**Blocked by one finding, S1 (medium, S01).** R1 is only partly resolved. The fix in `fcc1b00` blocks the exact sequence R1 described. Two other real-path orderings still reach discovery and the launch prompt in a folder that was never trusted, and both were confirmed by running the installed candidate on Code - OSS and on Cursor. R2, R3 and R4 are resolved. The candidate itself is authentic and reproducible, and every gate and every lane I reran passes. Fixing S1 changes the bundle, so it needs a new candidate.
+
+Reviewer: a separate review agent. It did not write this change. It modified no tracked file and made no commit, push or external action. `git status` at `f05926e` is clean. Its scratch files are under `.tmp/review-6706a910/`. Its rerun records replaced the matching rows in `.tmp/release/d04/evidence/`; the author's set is still intact in `evidence-9426121`.
+
+### Revision audited
+
+- Branch `feat/d04-preview` at `f05926e`, reviewed over `5bea182..f05926e`.
+- Candidate `6706a910bd9c2451aa091169af99c45e479288e24bb3cd9795a45b57e7b600de`, built from `9426121`.
+- `9426121..f05926e` changes only `docs/d04-security-review.md`, `docs/d04-validation.md` and `plans/d04-release.md`.
+- The only product change is `fcc1b00` (`src/extension.ts`, `src/editor/context.ts`). Everything else is harness, tests and docs.
+- Editors: Code - OSS 1.138.0 (`/usr/bin/code-oss`) and Cursor 3.33.38 (`/usr/bin/cursor`, `--classic --skip-onboarding`).
+
+### What the reviewer ran
+
+- **Hash.** `sha256sum` of `candidate-6706a910.vsix` and `setu-ts-devtool-0.0.1.vsix` both give `6706a910…`, and the `.sha256` file agrees. The unpacked archive has 9 entries, no `activationEvents` field, and the R1 refusal string in `dist/extension.cjs`.
+- **Fresh canonical build.** `.tmp/review-6706a910/scripts/rebuild.mjs` extracts `git archive 9426121` into `.tmp/review-6706a910/repro`. It builds a manifest from that commit's tree and runs the repository's own `replicaBuild`: `npm ci`, prepare both framework sets from `.tmp/framework-checkout` at `5b5d0d0f`, release build, `vsce`, under `TZ=UTC`, `LC_ALL=C` and `SOURCE_DATE_EPOCH=1797853773`. The result is byte-identical: `6706a910…`.
+- **Gates, all exit 0:**
+  - `npm run check` and `npm run format:check` pass.
+  - `npm run test:coverage`: 110/110. Every file is at or above 90% branch, function and line. `extension.ts` is 98.69 / 91.17 / 100; `context.ts` is 100.
+  - `npm run test:release-unit`: 182/182, every file at or above 90%.
+  - `npm run build` passes.
+- **Lanes:**
+  - `SETU_TEST_EDITOR=/usr/bin/code-oss npm run test:host:vsix -- --product code-oss --trust-off --trusted --restricted`: 7 PASS (four trusted, normal cleanup, restricted, trust-off).
+  - `SETU_TEST_EDITOR=/usr/bin/cursor npm run test:host:vsix -- --product cursor --trust-off --trusted`: 6 PASS.
+  - Both new trust-off records show the product activated, then the "Turn on Workspace Trust" refusal, then the "Restart the editor to apply the Workspace Trust change." refusal. Launch opened no modal and asked for no input, and there were 0 file violations. The records are 6.4 KB and 11.4 KB.
+- **Evidence checker.** `npm run check:d04-evidence` on the combined tree (the reviewer's 13 rows plus the author's other rows): releasable, 26 pass, 0 fail, 0 open.
+- **R1 bypass probes**, `.tmp/review-6706a910/scripts/r1-bypass-probe.mjs`, run on both products. Results are in `.tmp/review-6706a910/probe-*-{lazy,ehrestart2}.log`. See S1.
+- **R3 isolation check.** I took a path, size and mtime listing of `~/.cursor`, `~/.vscode-oss`, `~/.vscode-oss-shared`, `~/.config/Cursor` and `~/.config/Code - OSS` (422,031 entries) before and after all of my editor runs (4 probe runs per product plus both lane sets). There was zero difference. The Cursor processes ran with `HOME=<scratch>/home`. No process started by the reviewer survived: none was left with the `.tmp` profile paths, and the recorded survivors were gone.
+
+### Findings
+
+- **S1 (medium, S01, blocking): the trust-setting check is tied to the extension's activation, not to the window's start, so a declined restart can still be bypassed.**
+  - **Where:** `src/extension.ts:37-42`, where `trustAtActivation` is read when `activate()` runs, and `src/extension.ts:214-217`, where `trustChanged` is set only by a change seen while the extension is active.
+  - **Why it fails:** the extension activates lazily, through the implicit `onView:setuDevtool.projects` and `onCommand:*` events, because the package declares no `activationEvents`. It can also be activated again in the same window when its extension host restarts. In both cases the first value it reads is the new `true`. The window's trust service has not applied that value, so `vscode.workspace.isTrusted` is still `true` for every folder, and every guard passes.
+  - **Scenario A, change before first activation:**
+    1. Fresh isolated profile with Workspace Trust off (the harness's `trust-off` context), on an untrusted copy of `d04-deno`. The Setu-TS Projects view is collapsed, and the product is not activated (`productActivated` = false).
+    2. Set `security.workspace.trust.enabled: true` in the profile, and Cancel the editor's "requires a restart" dialog. The product is still not activated.
+    3. Run Setu-TS: Refresh.
+    4. Observed on Code - OSS and Cursor: the view lists "d04-deno · Dev task found", Select offers it, and Launch opens "Diagnostics port (4919 is the scaffold default)". The probe stopped there and never confirmed a launch.
+  - **Scenario B, extension-host restart:**
+    1. Same start. Refresh shows "Turn on Workspace Trust …", and the product is activated (`activatedOff` = true).
+    2. Turn the setting on and decline the restart. The view shows "Restart the editor …", so the `fcc1b00` fix works up to this point.
+    3. Run the editor's own command **Developer: Restart Extension Host** (no confirmation is shown), then Refresh.
+    4. Observed on both products: the same discovery, Select and launch prompt as in Scenario A.
+  - **Other routes in the same class (inferred, not run):** an extension-host crash and recovery, and installing or enabling the extension in a window that is already running.
+  - **The fix's own test assumes the flaw:** `test/unit/editor.test.ts:335` ("After the restart (a new activation with trust on) it works").
+  - **The new trust-off lane cannot see it:** `drive-editor.mjs` `trustOffWorkflow` always activates with trust off before turning it on.
+  - **Docs this makes wrong:** `README.md:25` ("refused before the extension reads your project"), `docs/security.md:59` ("every entry point also refuses"), and the R1 "fixed" claims in `docs/d04-validation.md:23-26` and `docs/d04-security-review.md`.
+  - **Suggested fix.** No extension API reports whether the window's trust service is enforcing, so the product has to establish the value at the window's start, across extension-host restarts:
+    1. Activate eagerly (`"activationEvents": ["*"]`; `onStartupFinished` leaves a window open).
+    2. Record the startup value keyed to the window, not to the extension host. For example, store `{ vscode.env.sessionId, enabledAtStart }` in `context.workspaceState`. That is one boolean with no project data; the author must first confirm that `sessionId` survives an extension-host restart and changes on reload or restart.
+    3. Refuse when the current session has no record made at startup, or when its record says off, or after any change.
+    4. If that is not acceptable, narrow the claim in the README and `docs/security.md`: the setting must already be on when the editor starts, a declined restart is not detectable after an extension-host restart or a late first activation, and this becomes a documented limit like `--disable-workspace-trust`.
+    5. Either way, add installed rows for "turned on before first activation" and "turned on, then Developer: Restart Extension Host", and correct the unit test at `test/unit/editor.test.ts:335`.
+  - Confirmed by running, on both products.
+
+- **S2 (informational, S08 harness).** `scripts/release/audit-network.mjs:306` (`PRODUCT_HELPERS = /\/(?:deno|node)$/`) attributes a helper to the product only by its exec basename. A configured `setuDevtool.nodePath` such as `/usr/bin/nodejs`, or a helper the product runs through another program, would still count as the editor's traffic. This is sufficient for the qualified machine (`/usr/bin/deno`, `node`), but it is an allowlist rather than R2's suggested "every non-tooling descendant". Found by reading the code.
+
+- **S3 (informational, evidence).** `scripts/release/check-evidence.mjs:53-57` does not require the new `turnedOn` phase in a trust-off record. Only the lane enforces it. A record from the earlier harness, built with the same candidate hash, would pass the checker. This is the same class as I1 (records unsigned, not tied to the harness revision).
+
+### R1–R4 of the `682c03fe` review
+
+- **R1: not resolved (see S1).** The exact sequence R1 reported is fixed and is now proven installed on both products. Two other orderings still bypass it.
+- **R2: resolved.** `host-lanes.mjs` drops `snapshot`, `under` and `editor` from `driven`. My new records are 6.4 KB (Code - OSS) and 11.4 KB (Cursor). The only home path in them is the installed extension's path under `.tmp`. They hold no machine process list and no credential-like strings.
+- **R3: resolved, confirmed by running.** `hostRun` sets `HOME=<scratch>/home` for the editor and for the editor's CLI install, which uses the same env. Cursor's processes ran with that `HOME`. The real-home fingerprint was unchanged across 13 lane runs and 8 probe runs. `DENO_DIR` deliberately stays the user's real cache, which is documented. Other `XDG_*` variables pass through, but `--user-data-dir` and `--shared-data-dir` cover the editor state.
+- **R4: resolved for the qualified setup (residual S2).** Egress now traces `execve`. `rolesFromTrace` gives the extension-host role to a process that the extension host started outside a supervisor and that execs `deno` or `node`. This is unit-tested, including split execve lines, failed exec and editor tooling. I did not rerun the egress lanes. The author's `evidence-9426121` egress records pass.
+
+### Other changes since `682c03fe`
+
+- **`fcc1b00`.** The `trustChanged` latch is conservative and correct within one activation: any change event refuses for the rest of that activation, and turning trust off while Live stops the session (unit-tested). The defect is only S1.
+- **`b1b3076`, `9426121` (driver).** `selectProject` now refreshes on each retry for up to 60 s, waits 5 s to settle, then selects once without another Refresh. Neither change can turn a product failure into a pass:
+  - A Refresh that lands late clears the selection, and the run then fails at Launch.
+  - The trust refusals use `refusedWorkflow`, not `selectProject`.
+  - F4's `nothingRestored` is unchanged: one Refresh, then a non-empty Select list as proof of activation.
+
+  The only cost is that a product needing several Refreshes before discovery appears would not be flagged. That is usability, not security.
+
+- No change to credentials, the webview, process ownership or packaging between the candidates other than the above. The bundle was audited by direct inspection, and the reproducible build matches.
+
+### What could not be verified
+
+- I did not rerun the egress, crash, stress, virtual, web, published-framework preparation or `test:reproducible-vsix` lanes (I did one independent replica instead of the two-replica script, to avoid overwriting `reproducibility.json`). They were judged from the author's `evidence-9426121` records and the code.
+- The routes in S1 beyond A and B were not exercised: extension-host crash recovery and install or enable mid-session.
+- Whether `vscode.env.sessionId` survives an extension-host restart, which the suggested fix depends on, was not tested.
+- S1 was shown by editing the isolated profile's `settings.json`, not through the Settings UI. Both editors raised their own restart dialog, and the reviewer cancelled it.
+- Records are unsigned JSON. The new records name `sourceCommit` `f05926e`, which has the same scripts and bundle as `9426121`.
+- Microsoft VS Code, Cursor's Agents window, remote, Windows and macOS were not tested.
+
+### Reviewer's files
+
+All under `.tmp/review-6706a910/`: the probe `scripts/r1-bypass-probe.mjs`; probe logs `probe-{code-oss,cursor}-{lazy,ehrestart2}.log`; `rebuild.json`; lane logs `lane-code-oss.log` and `lane-cursor.log`; home fingerprints `home-before.txt` and `home-after.txt`; gate logs `{check,format,coverage,release-unit,build}.log`.

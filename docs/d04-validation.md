@@ -162,7 +162,11 @@ that the row's evidence now answers; the next review decides each disposition.
 
 ## Release decision
 
-**Not yet releasable.** Every package, refusal, Code - OSS and Cursor row
-passes and the evidence checker reports no open row, but the R1 fix is a
-product change: the candidate needs the independent re-review. Creating the
-GitHub release remains a separate, explicitly authorized action.
+**Blocked.** Every package, refusal, Code - OSS and Cursor row passes and the
+evidence checker reports no open row, but the independent re-review of
+`6706a910` (2026-12-21, recorded in `docs/d04-security-review.md`) found S1:
+the trust-setting check is tied to the extension's activation, so turning
+trust on before the first activation, or restarting the extension host after
+declining the editor's restart, still reaches discovery in an untrusted
+folder. Fixing it needs a new candidate. Creating the GitHub release remains a
+separate, explicitly authorized action.
