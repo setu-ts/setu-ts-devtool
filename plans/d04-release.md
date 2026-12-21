@@ -763,8 +763,12 @@ a separate, explicitly authorized action.
    Restart Extension Host, read the new value. Fixed in the product
    (`5b102b6`: activation at the editor's start, the setting recorded once
    per run of the editor, keyed by its main process); candidate `98fb9913`
-   passes every row from `5b102b6` (web from `945055a`). Remaining: the
-   re-review.
+   passes every row from `5b102b6` (web from `945055a`). Its re-review
+   found S1 and S3 resolved, nothing blocking, and reported T1 (a folder
+   trusted after the first 30 seconds asks for a restart) with T2–T3 in the
+   docs. Answered with wording and documentation (`2d310ca`); candidate
+   `caf42c77` passes every row. Remaining: the maintainer's decision on a
+   further review, then the release.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive

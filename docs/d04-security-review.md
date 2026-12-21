@@ -835,3 +835,24 @@ All under `.tmp/review-98fb9913/`:
 - gate logs `{check,format,coverage,release-unit,build}.log` and `gates.txt`.
 
 Rerun records are in `.tmp/release/d04/evidence/hosts/{code-oss,cursor}/` and `.tmp/release/d04/evidence/process/`.
+
+### Author's resolution — 2026-12-22 (T1–T3)
+
+Not a review: the author's response to T1–T3. New candidate
+`caf42c77a997bed48bed3cb233a30a1c97ca638c599bbb0f41d06f68931f6314`, built,
+reproduced and run from `2d310ca`: every installed row passes, 26 pass, 0 fail,
+0 open, and the user's editor folders were unchanged. The trust design is
+unchanged; the maintainer chose wording and documentation for T1 over
+`untrustedWorkspaces: "limited"`.
+
+- **T1.** The refusal for a run the extension did not see start now reads
+  "Restart the editor: this extension was not active when it started."
+  (`src/editor/context.ts`). The README says the extension asks for one
+  restart when it was not active in the editor's first 30 seconds, naming a
+  folder trusted later as well as an install or enable; `docs/security.md`
+  names the Restricted Mode case.
+- **T2.** The validation record's egress row states that a helper counts as
+  the product's only when its executable is named `deno` or `node`.
+- **T3.** The README's 30-second wording is no longer absolute, and
+  `docs/security.md` states that a change in the editor's first seconds,
+  before the extension activates, is not detected.
