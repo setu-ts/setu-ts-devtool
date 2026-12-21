@@ -697,3 +697,141 @@ web row from `945055a` (a harness-only fix). Evidence in
 - **Found while rerunning.** The web record took the runtime of an earlier
   desktop lane in the same invocation, so the checker saw Code - OSS and the
   web build as one build; fixed in `945055a` and the web row rerun.
+
+## Candidate `98fb9913`: re-review, 2026-12-21
+
+The independent re-review follows, recorded verbatim.
+
+### Decision
+
+**Releasable for the stated scope**: the D04 free preview on Linux, on Code - OSS 1.138.0 and Cursor 3.33.38 in `--classic` mode. **S1 is resolved.** I re-ran both of the previous reviewer's scenarios on both products against this candidate, plus crash recovery, Developer: Reload Window and a second window, and none of them reaches discovery or the launch prompt. **S3 is resolved.** **S2 is unchanged**, which is accepted as informational, but the author's note that it is "noted as a limit" is not in the user-facing docs (T2). The candidate is authentic and byte-reproducible from `5b102b6`. Every gate and every lane I ran passes. I found no blocking defect. T1 is a low-severity availability defect that fails closed. T2 and T3 are documentation-only.
+
+Reviewer: a separate review agent that did not write this change. It modified no tracked file and made no commit, push or external action. `git status` at `5042042` is clean. Its scratch files are under `.tmp/review-98fb9913/`. Its rerun lane records replaced the matching rows in `.tmp/release/d04/evidence/`. The author's set in `evidence-5b102b6` is untouched.
+
+### Revision audited
+
+- Branch `feat/d04-preview` at `5042042`, reviewed over `9426121..5042042`:
+  - `5b102b6`: product, audit, lane and checker changes.
+  - `945055a`: harness only.
+  - `5042042`: docs only.
+- Candidate `98fb99137eabe1abd9cb7bd06c862b6c22d9a46bf137fee7eedb1c75e527db03`, built from `5b102b6`.
+- Product diff: `src/editor/run.ts` (new), `src/editor/context.ts`, `src/extension.ts`, and `package.json` (`activationEvents: ["*"]`).
+
+### What the reviewer ran
+
+- **Hash.**
+  - `candidate-98fb9913.vsix`, `setu-ts-devtool-0.0.1.vsix` and the `.sha256` file all give `98fb9913…`.
+  - The unpacked archive has 9 entries and `activationEvents: ["*"]`.
+  - `capabilities` is `{untrustedWorkspaces: {supported: false}, virtualWorkspaces: false}`.
+  - The bundle contains the `setuDevtool.trustAtStart` key, the `/proc/sys/kernel/random/boot_id` read, and the "finish enabling" refusal.
+- **Fresh canonical build.** `.tmp/review-98fb9913/scripts/rebuild.mjs` (the previous reviewer's script, retargeted) extracts `git archive 5b102b6` and runs the repository's own `replicaBuild`. The result is byte-identical: `98fb9913…` (`rebuild.json`, `rebuild.log`).
+- **Gates, all exit 0** (logs in `.tmp/review-98fb9913/`):
+  - `npm run check` and `npm run format:check` pass.
+  - `npm run test:coverage`: 116/116. Every `src` file is at least 90% on branch, function and line; the lowest value in the table is exactly 90. `run.ts` and `context.ts` are 100/100/100. `extension.ts` is 98.75 lines, 91.34 branches, 100 functions.
+  - `npm run test:release-unit`: 183/183, every file at least 90%.
+  - `npm run build` passes.
+- **Lanes:**
+  - `SETU_TEST_EDITOR=/usr/bin/code-oss npm run test:host:vsix -- --product code-oss --trust-off --trusted --restricted`: 7 PASS (four trusted, normal cleanup, restricted, trust-off).
+  - `SETU_TEST_EDITOR=/usr/bin/cursor npm run test:host:vsix -- --product cursor --trust-off --trusted`: 6 PASS.
+  - Both trust-off records (8.2 KB and 13.2 KB) show:
+    - startup activation `['*']`;
+    - Launch offered with no dialog and no input in all three phases (off, turned on, host restarted);
+    - after the extension host restarted, the view shows "Restart the editor to apply the Workspace Trust change.";
+    - 0 file violations.
+- **Evidence checker.** `npm run check:d04-evidence` on my 13 rerun rows plus the author's other rows: "releasable: 26 pass, 0 fail, 0 open (98fb9913…)".
+- **Bypass probe.** `.tmp/review-98fb9913/scripts/t-probe.mjs`, adapted from the previous reviewer's probe, uses the installed candidate in the harness's isolated `trust-off` context. It turns the setting on in the profile's `settings.json` and Cancels the editor's restart dialog, then tries each route below. After each route it runs Refresh, Select and Launch, and never confirms a launch.
+  - Two orderings per product:
+    - `trustoff`: B, then C, then D, then E.
+    - `trustoff2`: B, then D, then E, then C, so the crash happens in a window that has not been reloaded.
+  - Logs: `probe-{code-oss,cursor}-{trustoff,trustoff2}.log`.
+  - **B, Developer: Restart Extension Host.** Refuses on both products: "Restart the editor to apply…", no Select list, no launch input or dialog.
+  - **D, extension host killed with SIGKILL, then automatically restarted.** This was an owned process. On Cursor the killed host was the product's own ("role: user"; the renderer log lists `setu-ts.setu-ts-devtool` among its running extensions). It refuses the same way on both products.
+  - **C, Developer: Reload Window.** The reloaded window applies the new setting. It is in Restricted Mode, so the product does not activate and its commands are absent from the palette, on both products. The refusal across a reload is therefore conservative; no bypass.
+  - **E, a second window on a copy of the folder, opened through the editor's CLI into the same main process.** Same result as C: the new window enforces trust, and the product is not active there.
+  - **Process identity.** Every extension host's parent was the editor's main Electron process, and it stayed the same across B, C, D and E: Code - OSS pid 438697; Cursor pid 452233, including all four of Cursor's per-window hosts. The startup activation came 1.4 s (Code - OSS) and 2.6 s (Cursor) after the main process started.
+  - **Stored state.** The record in `state.vscdb` holds only `{run: <sha256>, enabledAtStart: false, changed: true}`.
+- **Restricted-start probe** (`probe-code-oss-restricted-late.log`). Trust on, folder untrusted. Wait 40 s, then click Trust in the editor's own trust editor. The product activates with `*` and refuses with "Restart the editor to finish enabling this extension." See T1.
+- **Isolation (R3).** I took a path, size and mtime listing of `~/.cursor`, `~/.vscode-oss`, `~/.vscode-oss-shared`, `~/.config/Cursor` and `~/.config/Code - OSS` (422,031 entries) before and after all of my editor runs: 5 probe runs and 13 lane runs. Zero difference. The probe editors ran with `HOME=<scratch>/home`. No editor process I started survived: none is left with the `.tmp/review-98fb9913` or `.tmp/release/d04` paths. The Cursor probe's recorded survivors were stopped by the harness's `stopOwned`.
+
+### Findings
+
+- **T1 (low, S01 availability; fails closed): an editor started with Workspace Trust on, whose only windows stay in Restricted Mode for the first 30 s, refuses after the user trusts the folder.**
+  - **Where:** `package.json` `capabilities.untrustedWorkspaces.supported: false`, combined with `src/editor/run.ts:73-76` (the `late` test) and `src/editor/run.ts:104-105`.
+  - **Scenario:**
+    1. Code - OSS starts on an untrusted folder with trust on, which is the qualified configuration.
+    2. The product does not activate in Restricted Mode, so no record is made for the run.
+    3. 40 s later the user clicks Trust. The product then activates late, finds no record, and every entry point shows "Restart the editor to finish enabling this extension."
+  - The message is misleading: nothing was installed or enabled. The case is not in the README, which mentions only install or enable while the editor runs. It is common for a freshly cloned repository opened as the only window. With the default `startupPrompt` the user has 30 s to answer the trust modal.
+  - **Confirmed by running** on Code - OSS. On Cursor it is inferred from the same code; Cursor ships with trust off, so it applies only once a user has turned trust on.
+  - **Suggested fix:** document the case and reword the message, e.g. "Restart the editor: this extension was not active when it started." Alternatively, make the record independent of Restricted Mode: declare `untrustedWorkspaces: {supported: "limited"}` so activation only records the setting while every entry point still refuses on `!isTrusted`. That changes the audit and the restricted lane's "no product command offered" expectation, so it needs its own review. A restart then clears the refusal, which matches the author's probe.
+
+- **T2 (informational, docs, S08).** The resolution says S2 is "noted as a limit of the egress attribution", but the only place that says so is the author's resolution in `docs/d04-security-review.md`. Nothing in `docs/d04-validation.md` or `docs/security.md` says that product helpers are identified only by an exec basename of `deno` or `node` (`scripts/release/audit-network.mjs:306`).
+  - **Suggested fix:** one sentence in the validation doc's egress row or its limits.
+  - Found by reading.
+
+- **T3 (informational, residual of the design; documented in part).** A record is created from whatever the setting is at the run's first activation, provided that activation is not "late". The routes that remain open:
+  - a change made between the window's trust initialisation and the `*` activation, measured at 1.4 to 2.6 s;
+  - an install or enable within 30 s of the editor's start;
+  - something other than the user writing the setting during startup, such as another extension or a settings-sync tool.
+
+  All of these need a change inside a few seconds of start, or inside the 30 s start window, and none can be triggered by a workspace: `security.workspace.trust.enabled` is application-scoped. `docs/security.md` states the 30 s rule. The README sentence "Installed or enabled while the editor is running, it also asks for a restart" is absolute and should say "after its first 30 seconds".
+
+  Other questions I checked, none of which led to a bypass:
+  - **USER_HZ:** a tick rate above 100 only makes more activations count as late, so it can only make the product more conservative.
+  - **pid reuse or reboot:** the key includes the boot id and the main process's start ticks.
+  - **Record tampering:** only via code that already runs as the user.
+  - **globalState races:** the start-value comparison (`context.ts:23-27`) refuses even if another window's `changed` write is missed. No path writes `changed: false` over a record for the same run.
+  - **Profiles:** a window in another profile has no record and is late, so it refuses (conservative).
+  - **Multi-root:** a folder change restarts the extension host, which inherits the record.
+
+### S1–S3 of the `6706a910` re-review
+
+- **S1: resolved.** Confirmed by reading the code and by running both products.
+  - The record is keyed to the main process, which I confirmed is the extension host's parent across extension-host restart, reload, crash and second window on both products.
+  - It is kept across extension-host restarts and refuses on any change or on a mismatch with the starting value.
+  - Scenario B and the crash route refuse on both products. Reload and a new window apply the setting themselves (Restricted Mode).
+  - Scenario A as originally run cannot arise, because the product activates with `*` 1.4 to 2.6 s after the editor's start. Its residual is T3.
+  - The unit test at `test/unit/editor.test.ts` now asserts the refusal after an extension-host restart.
+- **S2: not changed, informational** (see T2).
+- **S3: resolved.**
+  - `check-evidence.mjs:142-152` requires `startup` to include `*` and both the `turnedOn` and `hostRestarted` launch phases at `record.detail.detail`, which is where the real records hold them.
+  - The lane itself rejects a dialog or an input in every phase.
+  - Records are still unsigned (I1).
+
+### Other changes since `6706a910`
+
+- **Startup activation (`*`).** I judged this introduces no new exposure. `activate()` reads boot_id, `/proc/<ppid>/stat` and `/proc/self/stat`, writes one hashed record, creates the tree view and registers commands. It reads no project data and starts nothing.
+  - Discovery still runs only on Refresh, on the view becoming visible, or on watchers, and every one of those goes through `guard()` first.
+  - Restricted and virtual windows do not activate it (manifest capabilities). Remote windows activate it in the local UI host and refuse (`remoteName`).
+  - The restricted lane still passes on Code - OSS.
+- **Audit and packaging.** The audit requires `activationEvents` to be exactly `["*"]`, and `vsce` runs with `--allow-star-activation`. Both are consistent with the reproducible build.
+- **Harness changes.**
+  - `productActivations` now returns the activation events, and the lane requires `*`.
+  - `hostRestartedWorkflow` waits for a new host pid.
+  - `classifyFiles` counts Setu-TS file access by any process in the bracket, not only the original extension host, so the host-restarted phase is still covered after the pid changes.
+  - The web record's `runtime: null` fix stops it borrowing an earlier desktop lane's runtime.
+  - None of these weakens what a lane proves.
+- **Process ownership, credentials and the webview.** No change.
+
+### What could not be verified
+
+- I did not rerun the egress, crash, stress, virtual, web, published-framework or `test:reproducible-vsix` lanes. I judged them from the author's `evidence-5b102b6` records, which pass in the combined check. I did one replica instead of the two-replica script, so as not to overwrite `reproducibility.json`.
+- **Not exercised:** install or enable within the first 30 s, and a settings change before the `*` activation (T3).
+- Cursor's Agents (Grok Build) window was not tested. Whether it runs the product at Cursor's start, and so whether a classic window opened later than 30 s refuses as in T1, is unknown.
+- The Restart that the editor itself offers was not re-run; the author's `restart.mjs` result was accepted.
+- The settings change was made by editing the isolated profile's `settings.json`, not through the Settings UI. Both editors raised their own restart dialog, and I cancelled it.
+- That a reload or a new window applies the setting is inferred from the product not activating there (Restricted Mode). I did not read the editor's trust-state API directly.
+- Microsoft VS Code, remote, Windows and macOS were not tested. The new lane records name `sourceCommit` `5042042`, whose scripts and bundle match `945055a` and `5b102b6`.
+
+### Reviewer's files
+
+All under `.tmp/review-98fb9913/`:
+
+- probe script `scripts/t-probe.mjs` and rebuild script `scripts/rebuild.mjs`;
+- probe logs `probe-code-oss-{trustoff,trustoff2,restricted-late}.log` and `probe-cursor-{trustoff,trustoff2}.log`;
+- `rebuild.json` and `rebuild.log`;
+- lane logs `lane-code-oss.log` and `lane-cursor.log`, and the checker log `evidence-check.log`;
+- home fingerprints `home-before.txt` and `home-after.txt`;
+- gate logs `{check,format,coverage,release-unit,build}.log` and `gates.txt`.
+
+Rerun records are in `.tmp/release/d04/evidence/hosts/{code-oss,cursor}/` and `.tmp/release/d04/evidence/process/`.
