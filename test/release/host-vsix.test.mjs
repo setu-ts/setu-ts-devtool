@@ -17,6 +17,7 @@ import {
   archiveEntries,
   buildKey,
   editorArgs,
+  denoCache,
   editorBinaries,
   editorEnvironment,
   editorIdentity,
@@ -531,6 +532,7 @@ test("fresh directories, and install through the editor's own CLI", () =>
       "extensions",
       "provider",
       "shared",
+      "home",
     ]);
     const calls = [];
     installVsix(
@@ -637,6 +639,10 @@ test("a host run installs, verifies, drives and waits for the editor to settle",
     assert.deepEqual(run.driven, { driven: true });
     // A virtual run seeds no trust.
     assert.equal(log.seeded, undefined);
+    // Each run has its own HOME (review R3); Deno's cache is the real one.
+    assert.equal(log.editorEnv.HOME, join(root, "s/home"));
+    assert.equal(log.installEnv.HOME, join(root, "s/home"));
+    assert.equal(log.editorEnv.DENO_DIR, denoCache());
     // The untraced install gets no proxy; the traced editor does.
     assert.equal(log.editorEnv.HTTPS_PROXY, "http://127.0.0.1:7");
     assert.equal(log.installEnv.HTTPS_PROXY, undefined);
@@ -1178,3 +1184,9 @@ test("a loopback connection is attributed to the process holding its socket", ()
     await rm(join(root, "301/fd/7"));
     assert.equal(await socketOwner(50000, 7000, root), null);
   }));
+
+test("Deno's cache is found as Deno finds it", () => {
+  assert.equal(denoCache({ DENO_DIR: "/d" }, "/h"), "/d");
+  assert.equal(denoCache({ XDG_CACHE_HOME: "/x" }, "/h"), "/x/deno");
+  assert.equal(denoCache({}, "/h"), "/h/.cache/deno");
+});

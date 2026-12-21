@@ -913,3 +913,52 @@ test("with Workspace Trust off, the view shows the refusal and Launch opens noth
     /cannot focus the Setu-TS Projects view/,
   );
 });
+
+import {
+  RESTART_MESSAGE,
+  trustTurnedOnWorkflow,
+} from "../../scripts/release/drive-editor.mjs";
+
+test("trust turned on without a restart: the prompt is declined and the product still refuses", async () => {
+  const restartText = "Restart the editor to apply the Workspace Trust change.";
+  const make = () => {
+    const made = product({
+      commands: {
+        [TITLES.projectsView]: () => (made.ui.viewText = restartText),
+        [TITLES.launch]: () => {},
+      },
+    });
+    return made;
+  };
+  const { ui } = make();
+  let chose = null;
+  const result = await trustTurnedOnWorkflow(ui, async () =>
+    ui.showDialog(
+      "A setting has changed that requires a restart to take effect.",
+      ["Restart", "Cancel"],
+      (button) => (chose = button),
+    ),
+  );
+  assert.equal(chose, "Cancel", "the restart is declined, never accepted");
+  assert.match(result.restartPrompt, /requires a restart/);
+  assert.match(result.viewText, RESTART_MESSAGE);
+  assert.deepEqual(result.launch, {
+    offered: true,
+    dialog: null,
+    input: false,
+  });
+  // An editor that asks nothing still has to refuse.
+  const quiet = make();
+  assert.equal(
+    (await trustTurnedOnWorkflow(quiet.ui, async () => {})).restartPrompt,
+    null,
+  );
+  // A prompt that only offers a restart cannot be declined: an error.
+  const forced = make();
+  await assert.rejects(
+    trustTurnedOnWorkflow(forced.ui, async () =>
+      forced.ui.showDialog("Restart now?", ["Restart"], () => {}),
+    ),
+    /offers no way to decline/,
+  );
+});

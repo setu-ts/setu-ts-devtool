@@ -331,3 +331,55 @@ test("in the bracket no process may touch a Setu-TS file; built-in probes are ta
     [],
   );
 });
+
+test("the product's helper programs are the product's, editor tooling is not", () => {
+  const groups = threadGroups(
+    [
+      // The extension host (10) spawns a deno version probe, an npm probe
+      // (node), git and the JSON language server (electron).
+      "10 clone(child_stack=NULL, flags=SIGCHLD) = 31",
+      '31 execve("/usr/bin/deno", ["deno", "--version"], 0x1 /* 3 vars */) = 0',
+      "10 clone(child_stack=NULL, flags=SIGCHLD) = 32",
+      '32 execve("/usr/local/bin/node", ["node", "npm-cli.js"], 0x1 /* 3 vars */ <unfinished ...>',
+      "32 <... execve resumed>) = 0",
+      "10 clone(child_stack=NULL, flags=SIGCHLD) = 33",
+      '33 execve("/usr/bin/git", ["git", "status"], 0x1 /* 3 vars */) = 0',
+      "10 clone(child_stack=NULL, flags=SIGCHLD) = 34",
+      '34 execve("/usr/lib/electron42/electron", ["electron", "jsonServerMain"], 0x1 /* 3 vars */) = 0',
+      // A PATH search's failed attempts name no program.
+      "10 clone(child_stack=NULL, flags=SIGCHLD) = 35",
+      '35 execve("/home/u/bin/deno", ["deno"], 0x1 /* 3 vars */) = -1 ENOENT (No such file or directory)',
+      '35 execve("/usr/bin/git", ["git"], 0x1 /* 3 vars */) = 0',
+      // An interrupted exec that failed names none either.
+      "10 clone(child_stack=NULL, flags=SIGCHLD) = 36",
+      '36 execve("/usr/bin/deno", ["deno"], 0x1 /* 3 vars */ <unfinished ...>',
+      "36 <... execve resumed>) = -1 EACCES (Permission denied)",
+      // The application's deno, under the supervisor (20), stays application.
+      "10 clone(child_stack=NULL, flags=SIGCHLD) = 20",
+      "20 clone(child_stack=NULL, flags=SIGCHLD) = 21",
+      '21 execve("/usr/bin/deno", ["deno", "task", "dev"], 0x1 /* 9 vars */) = 0',
+      // A deno outside the extension host's tree is not the product's.
+      "99 clone(child_stack=NULL, flags=SIGCHLD) = 98",
+      '98 execve("/usr/bin/deno", ["deno"], 0x1 /* 3 vars */) = 0',
+    ].join("\n"),
+  );
+  assert.equal(groups.execs.get(31), "/usr/bin/deno");
+  assert.equal(groups.execs.get(32), "/usr/local/bin/node");
+  assert.equal(groups.execs.get(35), "/usr/bin/git");
+  assert.equal(groups.execs.has(36), false);
+  const roles = rolesFromTrace(groups, {
+    extensionHost: 10,
+    supervisors: [20],
+  });
+  assert.equal(roles.get(31), "extension-host");
+  assert.equal(roles.get(32), "extension-host");
+  for (const pid of [33, 34, 35, 36, 98])
+    assert.equal(roles.get(pid), undefined, `task ${pid}`);
+  assert.equal(roles.get(21), "application");
+  // A trace without execs (an older trace format) attributes no helper.
+  const plain = rolesFromTrace(
+    { tgid: groups.tgid, parent: groups.parent },
+    { extensionHost: 10, supervisors: [20] },
+  );
+  assert.equal(plain.get(31), undefined);
+});

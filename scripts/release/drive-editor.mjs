@@ -25,6 +25,56 @@ export const TRUST_OFF_MESSAGE = /Turn on Workspace Trust/;
  * product's view must show the refusal; Launch must open nothing.
  */
 export async function trustOffWorkflow(page) {
+  return refusedWorkflow(
+    page,
+    TRUST_OFF_MESSAGE,
+    "the Workspace Trust refusal in the projects view",
+  );
+}
+
+/** The refusal after a trust-setting change the editor has not applied. */
+export const RESTART_MESSAGE =
+  /Restart the editor to apply the Workspace Trust change/;
+
+/**
+ * Review R1: Workspace Trust turned on without the restart the editor asks
+ * for. `turnOn()` changes the setting; the editor's restart prompt, when it
+ * shows, is declined as that user did; then the product must refuse until a
+ * restart, and Launch must open nothing.
+ */
+export async function trustTurnedOnWorkflow(page, turnOn) {
+  await turnOn();
+  const dialog = page.locator(".monaco-dialog-box");
+  const prompt = await until(
+    async () =>
+      (await dialog.isVisible().catch(() => false))
+        ? (await dialog.innerText()).slice(0, 300)
+        : undefined,
+    { timeoutMs: timeouts.ui, what: "the editor's restart prompt" },
+  ).catch(() => null);
+  if (prompt !== null) {
+    const decline = (await dialog.locator(".monaco-button").allInnerTexts())
+      .map((text) => text.trim())
+      .find((text) => text !== "" && !/restart/i.test(text));
+    if (decline === undefined)
+      throw new Error(`The restart prompt offers no way to decline: ${prompt}`);
+    await dialog
+      .locator(".monaco-button", { hasText: decline })
+      .first()
+      .click();
+  }
+  return {
+    restartPrompt: prompt,
+    ...(await refusedWorkflow(
+      page,
+      RESTART_MESSAGE,
+      "the restart refusal in the projects view",
+    )),
+  };
+}
+
+/** Refresh; the product's view must show `message`; Launch opens nothing. */
+async function refusedWorkflow(page, message, what) {
   if (!(await runCommand(page, "refresh")))
     throw new Error("The palette has no Refresh command");
   await sleep(timeouts.refresh);
@@ -39,9 +89,9 @@ export async function trustOffWorkflow(page) {
         .first()
         .innerText()
         .catch(() => "");
-      return TRUST_OFF_MESSAGE.test(text) ? text.slice(0, 300) : undefined;
+      return message.test(text) ? text.slice(0, 300) : undefined;
     },
-    { what: "the Workspace Trust refusal in the projects view" },
+    { what },
   );
   const launchOffered = await runCommand(page, "launch");
   await sleep(timeouts.refusal);

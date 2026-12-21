@@ -342,11 +342,20 @@ export async function trustOffLane(deps) {
     drive: deps.driveTrustOff,
     wrap: fileTracing(trace),
   });
-  const { launch } = run.driven;
+  const { launch, turnedOn } = run.driven;
   const problems = [];
-  if (launch.dialog !== null)
-    problems.push(`Launch opened a modal (${launch.dialog})`);
-  if (launch.input) problems.push("Launch asked for input");
+  for (const [phase, result] of [
+    ["trust off", launch],
+    ["turned on, not restarted", turnedOn?.launch],
+  ]) {
+    if (result === undefined) {
+      problems.push(`no ${phase} phase`);
+      continue;
+    }
+    if (result.dialog !== null)
+      problems.push(`Launch opened a modal ${phase} (${result.dialog})`);
+    if (result.input) problems.push(`Launch asked for input ${phase}`);
+  }
   // The refusal is the product's own: it activated and still read nothing.
   const activated = await deps.productActivated(run.dirs.user);
   if (!activated) problems.push("the product never activated");
@@ -371,11 +380,16 @@ export async function trustOffLane(deps) {
     editor: run.driven.editor ?? [],
   });
   if (problems.length) throw new Error(problems.join("; "));
+  // The whole machine's process list stays out of the record (review R2):
+  // only the verdict and the editor tooling it found are kept.
+  const { snapshot, under, editor, ...driven } = run.driven;
   return {
     ...run,
+    driven,
     detail: {
       viewText: run.driven.viewText,
       launch,
+      turnedOn,
       activated,
       files,
       after,
@@ -766,8 +780,9 @@ export async function egressFixture(name, deps) {
           "-yy",
           "-qq",
           "-e",
-          // Spawns too: threads are attributed to their process from the trace.
-          "trace=connect,sendto,sendmsg,clone,clone3,fork,vfork",
+          // Spawns and execs too: threads are attributed to their process,
+          // and the product's helper programs to the product (review R4).
+          "trace=connect,sendto,sendmsg,clone,clone3,fork,vfork,execve",
           "-o",
           trace,
           command,
@@ -1473,11 +1488,34 @@ async function main() {
                                     const start = Date.now() / 1000;
                                     const result =
                                       await drive.trustOffWorkflow(page);
+                                    // Review R1: trust turned on, the
+                                    // editor's restart declined.
+                                    const settings = join(
+                                      session.dirs.user,
+                                      "User/settings.json",
+                                    );
+                                    const turnedOn =
+                                      await drive.trustTurnedOnWorkflow(
+                                        page,
+                                        async () => {
+                                          const value = JSON.parse(
+                                            await readFile(settings, "utf8"),
+                                          );
+                                          value[
+                                            "security.workspace.trust.enabled"
+                                          ] = true;
+                                          await writeFile(
+                                            settings,
+                                            JSON.stringify(value, null, 2),
+                                          );
+                                        },
+                                      );
                                     const bracket = [start, Date.now() / 1000];
                                     // Read while the window is open: the
                                     // editor's processes are the tooling roots.
                                     return {
                                       ...result,
+                                      turnedOn,
                                       bracket,
                                       extensionHost,
                                       editor: await session.owned(),

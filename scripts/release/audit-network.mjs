@@ -252,8 +252,28 @@ export function threadGroups(text) {
   const tgid = new Map();
   const parent = new Map();
   const pending = new Map();
+  const execs = new Map();
+  const pendingExec = new Map();
   const group = (tid) => tgid.get(tid) ?? tid;
   for (const line of text.split("\n")) {
+    // Which program each process ran (review R4): a successful execve,
+    // possibly split into unfinished and resumed halves.
+    const exec = EXEC.exec(line);
+    if (exec) {
+      const [, tidText, path, rest] = exec;
+      const tid = Number(tidText);
+      if (rest.includes("<unfinished ...>")) pendingExec.set(tid, path);
+      else if (/= 0\s*$/.test(rest)) execs.set(group(tid), path);
+      continue;
+    }
+    const resumedExec = EXEC_RESUMED.exec(line);
+    if (resumedExec) {
+      const tid = Number(resumedExec[1]);
+      if (/= 0\s*$/.test(resumedExec[2]) && pendingExec.has(tid))
+        execs.set(group(tid), pendingExec.get(tid));
+      pendingExec.delete(tid);
+      continue;
+    }
     const match = SPAWN.exec(line);
     if (!match) continue;
     const [, tidText, call, rest] = match;
@@ -276,8 +296,14 @@ export function threadGroups(text) {
       tgid.set(child, group(tid));
     else parent.set(child, group(tid));
   }
-  return { tgid, parent };
+  return { tgid, parent, execs };
 }
+
+const EXEC = /^(\d+) +execve\("([^"]+)"(.*)$/;
+const EXEC_RESUMED = /^(\d+) +<\.\.\. execve resumed>(.*)$/;
+
+/** The product's own helper programs: runtime and npm version probes. */
+export const PRODUCT_HELPERS = /\/(?:deno|node)$/;
 
 /**
  * Roles for every traced task: threads of the extension host's process are
@@ -287,6 +313,20 @@ export function threadGroups(text) {
 export function rolesFromTrace(groups, { extensionHost, supervisors }) {
   const roles = new Map();
   const group = (tid) => groups.tgid.get(tid) ?? tid;
+  // A process the extension host started (not through a supervisor) that
+  // runs deno or node is the product's helper, not editor tooling (R4).
+  const helper = (pid) => {
+    if (!PRODUCT_HELPERS.test(groups.execs?.get(pid) ?? "")) return false;
+    for (
+      let at = groups.parent.get(pid), hops = 0;
+      at !== undefined && hops < 64;
+      at = groups.parent.get(at), hops++
+    ) {
+      if (supervisors.includes(at)) return false;
+      if (at === extensionHost) return true;
+    }
+    return false;
+  };
   const below = (pid) => {
     for (
       let at = pid, hops = 0;
@@ -306,7 +346,8 @@ export function rolesFromTrace(groups, { extensionHost, supervisors }) {
   for (const tid of tasks) {
     if (tid === undefined || tid === null) continue;
     const process = group(tid);
-    if (process === extensionHost) roles.set(tid, "extension-host");
+    if (process === extensionHost || helper(process))
+      roles.set(tid, "extension-host");
     else if (below(process)) roles.set(tid, "application");
   }
   return roles;

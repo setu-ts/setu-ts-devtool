@@ -19,6 +19,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -147,6 +148,13 @@ export async function seedTrust(dirs, folder, { shared = false } = {}) {
   } finally {
     db.close();
   }
+}
+
+/** Deno's cache as Deno resolves it, from the harness's own environment. */
+export function denoCache(env = process.env, home = homedir()) {
+  return (
+    env.DENO_DIR ?? join(env.XDG_CACHE_HOME ?? join(home, ".cache"), "deno")
+  );
 }
 
 /** The editor's arguments for one context; never --disable-extensions. */
@@ -473,6 +481,7 @@ export async function freshDirectories(scratch) {
     extensions: join(scratch, "extensions"),
     provider: join(scratch, "provider"),
     shared: join(scratch, "shared"),
+    home: join(scratch, "home"),
   };
   for (const dir of Object.values(dirs)) await mkdir(dir, { recursive: true });
   return dirs;
@@ -552,7 +561,16 @@ export async function hostRun({
     await (ops.seedTrust ?? seedTrust)(dirs, workspace, {
       shared: sharedData,
     });
-  const env = editorEnvironment(process.env, extraEnv);
+  // Each run has its own HOME (review R3): Cursor keeps ~/.cursor whatever
+  // the profile, and both editors read ~/.<product>/argv.json. Deno's cache
+  // stays the real one the fixtures were prepared into, so the application
+  // runs as it would for the user.
+  const env = editorEnvironment(process.env, {
+    HOME: dirs.home ?? join(dirs.scratch, "home"),
+    DENO_DIR: denoCache(),
+    ...extraEnv,
+  });
+  await mkdir(env.HOME, { recursive: true });
   if (!reuse) {
     await mkdir(join(dirs.user, "User"), { recursive: true });
     await writeFile(

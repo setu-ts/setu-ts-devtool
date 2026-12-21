@@ -1123,6 +1123,11 @@ test("the trust-off lane requires the product's own refusal and nothing touched"
     const driven = (overrides = {}) => ({
       viewText: "Setu-TS Projects\nTurn on Workspace Trust",
       launch: { offered: true, dialog: null, input: false },
+      turnedOn: {
+        restartPrompt: "A setting has changed that requires a restart",
+        viewText: "Restart the editor to apply the Workspace Trust change.",
+        launch: { offered: true, dialog: null, input: false },
+      },
       bracket: [0, 1e12],
       extensionHost: { pid: 1, tids: [1] },
       editor: [1],
@@ -1148,6 +1153,35 @@ test("the trust-off lane requires the product's own refusal and nothing touched"
     });
     const passed = await trustOffLane(deps(driven()));
     assert.equal(passed.detail.activated, true);
+    // Review R2: the machine's process list is not recorded.
+    assert.deepEqual(
+      ["snapshot", "under", "editor"].filter((key) => key in passed.driven),
+      [],
+    );
+    assert.equal(passed.detail.turnedOn.restartPrompt.length > 0, true);
+    // Review R1: turned on but not restarted, Launch must still open nothing.
+    await assert.rejects(
+      trustOffLane(
+        deps(
+          driven({
+            turnedOn: {
+              restartPrompt: null,
+              viewText: "x",
+              launch: {
+                offered: true,
+                dialog: "Launch d04-deno?",
+                input: false,
+              },
+            },
+          }),
+        ),
+      ),
+      /Launch opened a modal turned on, not restarted \(Launch d04-deno\?\)/,
+    );
+    await assert.rejects(
+      trustOffLane(deps(driven({ turnedOn: undefined }))),
+      /no turned on, not restarted phase/,
+    );
     assert.deepEqual(passed.detail.after.editorTooling, ["7 zsh -il"]);
     await assert.rejects(
       trustOffLane(
@@ -1155,7 +1189,7 @@ test("the trust-off lane requires the product's own refusal and nothing touched"
           driven({ launch: { offered: true, dialog: "Launch?", input: true } }),
         ),
       ),
-      /Launch opened a modal \(Launch\?\); Launch asked for input/,
+      /Launch opened a modal trust off \(Launch\?\); Launch asked for input trust off/,
     );
     await assert.rejects(
       trustOffLane(deps(driven(), { activated: false })),
