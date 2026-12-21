@@ -41,6 +41,7 @@ Object.assign(timeouts, {
   refusal: 1,
   decline: 1,
   refresh: 1,
+  settle: 1,
   restart: 1,
   poll: 5,
 });
@@ -993,4 +994,19 @@ test("an empty project list leads to another Refresh, not a failure", async () =
   );
   // The activation proof still needs a non-empty list.
   await assert.rejects(projectList(never.ui), /the project list/);
+});
+
+test("a project that leaves the list after discovery settles is reported", async () => {
+  // Listed once, then gone (a late Refresh replaced the list).
+  let selects = 0;
+  const { ui } = product({
+    commands: {
+      [TITLES.select]: () =>
+        ui.showQuickPick(++selects === 1 ? ["d04-deno"] : ["other"], () => {}),
+    },
+  });
+  await assert.rejects(
+    selectProject(ui, "d04-deno"),
+    /d04-deno left the project list: \["other"\]/,
+  );
 });

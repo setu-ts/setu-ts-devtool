@@ -130,6 +130,8 @@ export const timeouts = {
   refusal: 1500,
   decline: 500,
   refresh: 1000,
+  // How long an earlier, still running Refresh may take to land.
+  settle: 5000,
   restart: 3000,
   poll: 200,
 };
@@ -512,10 +514,9 @@ export async function selectProject(page, label) {
         allowEmpty: true,
         timeoutMs: timeouts.widget,
       });
-      if (listed.includes(label)) return true;
       lastListed = listed;
       await page.keyboard.press("Escape");
-      return undefined;
+      return listed.includes(label) || undefined;
     },
     { timeoutMs: timeouts.capture, what: `${label} in the project list` },
   ).catch((error) => {
@@ -523,6 +524,17 @@ export async function selectProject(page, label) {
       `${error.message}; it listed ${JSON.stringify(lastListed)}`,
     );
   });
+  // A Refresh from an earlier attempt may still be running, and its result
+  // replaces the list and the selection: let it settle, then select once,
+  // with no further Refresh.
+  await sleep(timeouts.settle);
+  if (!(await runCommand(page, "select")))
+    throw new Error("The palette has no Select command");
+  const listed = await projectList(page);
+  if (!listed.includes(label))
+    throw new Error(
+      `${label} left the project list: ${JSON.stringify(listed)}`,
+    );
   await pick(page, label);
 }
 
