@@ -1105,7 +1105,13 @@ async function main() {
             : context,
       startedAt: run?.startedAt ?? started,
       endedAt: run?.endedAt ?? new Date().toISOString(),
-      detail: { editor, runtime, ...detail },
+      // The web lane drives no desktop editor: an earlier lane's runtime in
+      // the same invocation is not its own.
+      detail: {
+        editor,
+        runtime: context === "web" ? null : runtime,
+        ...detail,
+      },
       cleanup: (run?.survivors ?? []).length
         ? "survivors-recorded"
         : run

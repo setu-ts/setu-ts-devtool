@@ -71,9 +71,12 @@ const forRow = ({ product, context, preCandidate }, overrides = {}) =>
               appName: APPS[product] ?? null,
               buildKey: `build-${product}`,
             },
-            startup: ["*"],
-            turnedOn: { launch: { dialog: null } },
-            hostRestarted: { launch: { dialog: null } },
+            // The lane's own detail, inside the record's.
+            detail: {
+              startup: ["*"],
+              turnedOn: { launch: { dialog: null } },
+              hostRestarted: { launch: { dialog: null } },
+            },
           },
         }
       : {}),
@@ -160,9 +163,13 @@ test("a row passes only with valid, passing evidence for the candidate and relea
   const off = requiredRows().find(({ id }) => id === "cursor trust-off");
   const full = forRow(off);
   assert.equal(rowStatus(off, full, context).status, "pass");
-  const { startup, turnedOn, hostRestarted, ...earlier } = full.detail;
+  const { startup, turnedOn, hostRestarted, ...earlier } = full.detail.detail;
   assert.deepEqual(
-    rowStatus(off, forRow(off, { detail: earlier }), context).problems,
+    rowStatus(
+      off,
+      forRow(off, { detail: { ...full.detail, detail: earlier } }),
+      context,
+    ).problems,
     [
       "no activation at the editor's start",
       "no turnedOn phase",
@@ -172,7 +179,12 @@ test("a row passes only with valid, passing evidence for the candidate and relea
   assert.deepEqual(
     rowStatus(
       off,
-      forRow(off, { detail: { ...full.detail, startup: ["onCommand"] } }),
+      forRow(off, {
+        detail: {
+          ...full.detail,
+          detail: { ...full.detail.detail, startup: ["onCommand"] },
+        },
+      }),
       context,
     ).problems,
     ["no activation at the editor's start"],

@@ -142,7 +142,8 @@ export function rowStatus(row, record, { candidate, releaseSha256 }) {
   // A trust-off record must hold every phase the lane drives (review S3):
   // a record from an earlier harness lacks them.
   if (row.context === "trust-off") {
-    const detail = record.detail ?? {};
+    // The lane's own detail, inside the record's (host-lanes.mjs).
+    const detail = record.detail?.detail ?? {};
     if (!detail.startup?.includes?.("*"))
       problems.push("no activation at the editor's start");
     for (const phase of ["turnedOn", "hostRestarted"])
