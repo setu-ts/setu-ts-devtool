@@ -369,12 +369,12 @@ test("Workspace Trust off is refused; a change applies only after an editor rest
     editor.state.trustEnabled = true;
     memento.clear();
     restartHost();
-    await refused(/Restart the editor to finish enabling/);
+    await refused(/this extension was not active when it started/);
     restartHost(false);
     run.uptime = 60;
     restartHost(false);
     run.uptime = 1;
-    await refused(/Restart the editor to finish enabling/);
+    await refused(/this extension was not active when it started/);
     // A value that is not exactly true is not enforcement either.
     editor.state.trustEnabled = "true";
     restartEditor();

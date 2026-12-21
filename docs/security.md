@@ -68,9 +68,12 @@ state and holds a hash of the boot, main-process id and start time, the
 starting value, and whether the setting has changed since. Every entry point
 refuses when the setting has changed during the run or differs from the
 starting value (review R1, S1), and when the run started without the extension
-active, for example when it was installed or enabled while the editor ran.
-Activation is part of the run's start only within 30 seconds of the editor's
-start. An editor started with `--disable-workspace-trust` disables trust
+active: installed or enabled while the editor ran, or a folder trusted after
+the editor started, since the extension does not activate in Restricted Mode
+(review T1). Activation is part of the run's start only within 30 seconds of
+the editor's start; the refusal then asks for one restart. A change to the
+setting in the editor's first seconds, before the extension activates, is not
+detected (review T3). An editor started with `--disable-workspace-trust` disables trust
 without the setting; no extension API exposes that, so it is a documented
 limit.
 [Workspace Trust guidance](https://raw.githubusercontent.com/microsoft/vscode-docs/main/api/extension-guides/workspace-trust.md).

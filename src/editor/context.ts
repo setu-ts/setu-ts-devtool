@@ -42,9 +42,10 @@ export function refusal(context: HostContext): string | undefined {
     return "This preview is currently qualified on Linux only.";
   if (context.schemes.length > 16)
     return "Select at most 16 workspace folders.";
-  // Started without the extension active (installed or enabled while the
-  // editor ran): whether trust is in effect cannot be known (review S1).
+  // The extension was not active when this run of the editor started
+  // (installed or enabled later, or the folder trusted after the first
+  // 30 seconds): whether trust is in effect cannot be known (review S1, T1).
   if (context.trustAtStart === undefined)
-    return "Restart the editor to finish enabling this extension.";
+    return "Restart the editor: this extension was not active when it started.";
   return undefined;
 }

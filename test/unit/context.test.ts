@@ -53,7 +53,7 @@ test("a trust-setting change since the editor started asks for a restart first",
 test("an editor run the extension did not see start is refused until a restart", () => {
   assert.match(
     refusal({ ...local, trustAtStart: undefined }) ?? "",
-    /Restart the editor to finish enabling this extension/,
+    /Restart the editor: this extension was not active when it started/,
   );
   // With the setting off, turning it on comes first.
   assert.match(

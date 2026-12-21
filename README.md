@@ -34,9 +34,11 @@ have not been tested.
 
 Turning Workspace Trust on takes effect only when the editor restarts. Until
 then the extension refuses, even after Developer: Reload Window or Developer:
-Restart Extension Host. Installed or enabled while the editor is running, it
-also asks for a restart before its first use. Cursor keeps running after its
-last window closes: quit it before starting it again.
+Restart Extension Host. The extension also asks for one restart when it was
+not active during the editor's first 30 seconds: when you install or enable it
+later, or when you trust the folder later (an untrusted folder keeps it from
+starting). Restart the editor once and it works. Cursor keeps running after
+its last window closes: quit it before starting it again.
 
 ## Install
 
