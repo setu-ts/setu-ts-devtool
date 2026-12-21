@@ -640,3 +640,60 @@ Reviewer: a separate review agent. It did not write this change. It modified no 
 ### Reviewer's files
 
 All under `.tmp/review-6706a910/`: the probe `scripts/r1-bypass-probe.mjs`; probe logs `probe-{code-oss,cursor}-{lazy,ehrestart2}.log`; `rebuild.json`; lane logs `lane-code-oss.log` and `lane-cursor.log`; home fingerprints `home-before.txt` and `home-after.txt`; gate logs `{check,format,coverage,release-unit,build}.log`.
+
+### Author's resolution — 2026-12-21 (S1–S3)
+
+Not a review: the author's response to S1–S3, for the next re-review to
+verify. New candidate
+`98fb99137eabe1abd9cb7bd06c862b6c22d9a46bf137fee7eedb1c75e527db03`, built and
+reproduced from `5b102b6`; every installed row passes from that commit, the
+web row from `945055a` (a harness-only fix). Evidence in
+`docs/d04-validation.md`.
+
+- **S1, fixed in the product (`5b102b6`).** The suggested key,
+  `vscode.env.sessionId`, does not work: a probe extension showed Code - OSS
+  reports the placeholder `someValue.sessionId` in every window (Cursor's
+  changes on reload). The same probe showed that the extension host's parent,
+  the editor's main process, outlives Developer: Restart Extension Host and
+  Developer: Reload Window and is replaced by a restart of the editor, on both
+  products. So the extension now:
+  1. activates at the editor's start (`activationEvents: ["*"]`, packaged
+     with `--allow-star-activation`; the audit requires exactly `["*"]`);
+  2. records, in `globalState` under `setuDevtool.trustAtStart`, one record
+     per run of the editor: a SHA-256 of the boot id, main-process id and its
+     start time (`/proc`), whether the setting was exactly `true`, and whether
+     it has changed (`src/editor/run.ts`);
+  3. refuses after any change, when the setting differs from the starting
+     value, and when the run has no record and this activation is not part
+     of the editor's start (the extension host's uptime, or its start after
+     the main process, over 30 s): installed or enabled mid-run. A record
+     made at an earlier activation of the same run is kept, so an
+     extension-host restart, a crash and recovery, a reload or a second
+     window all inherit it.
+     The unit test at `test/unit/editor.test.ts` now covers scenario B
+     (extension-host restart after the declined prompt), scenario A (the setting
+     changed while no extension host saw it), a late activation with no record,
+     and the editor restart that clears the refusal; it fails on the previous
+     code. The installed trust-off row now proves activation with event `*`
+     before any command, and adds a Developer: Restart Extension Host phase,
+     after which the product still refuses with no Setu-TS file access. Scenario
+     A as the reviewer ran it (the setting changed before the first activation)
+     can no longer arise: the extension is active from the editor's start. A
+     probe on Code - OSS showed the editor's own Restart clears the refusal
+     (a new run; with trust on the project is listed). Cursor's Restart closes
+     Cursor without reopening it; started again it is a new run. Residual: a
+     change made in the editor's first seconds, before the startup activation,
+     and an install mid-run whose first activation comes within 30 s of the
+     editor's start, are not detected. `README.md` and `docs/security.md` say
+     what a user sees.
+- **S2, not changed.** Product helpers stay identified by executable name
+  (`deno`, `node`), which covers the qualified setup; noted as a limit of the
+  egress attribution.
+- **S3, fixed (`5b102b6`, `945055a`).** The evidence checker requires a
+  trust-off record to carry activation event `*` and both later phases
+  (`turnedOn`, `hostRestarted`). `945055a` reads them from the lane's own
+  detail, where they are recorded; the first version read the outer record
+  and would have failed every real row.
+- **Found while rerunning.** The web record took the runtime of an earlier
+  desktop lane in the same invocation, so the checker saw Code - OSS and the
+  web build as one build; fixed in `945055a` and the web row rerun.

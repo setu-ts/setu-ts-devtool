@@ -758,7 +758,13 @@ a separate, explicitly authorized action.
    never trusted. Fixed in the product (`fcc1b00`: the setting must have been
    true at activation and still be; any change waits for a restart), with
    R2–R4 fixed in the harness; candidate `6706a910` passes every row from
-   `9426121`. Remaining: the re-review.
+   `9426121`. The re-review of 2026-12-21 blocked it on S1: the record was
+   per activation, so a first activation after the change, or Developer:
+   Restart Extension Host, read the new value. Fixed in the product
+   (`5b102b6`: activation at the editor's start, the setting recorded once
+   per run of the editor, keyed by its main process); candidate `98fb9913`
+   passes every row from `5b102b6` (web from `945055a`). Remaining: the
+   re-review.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive
