@@ -274,3 +274,237 @@ commands as of the query's last change (now re-entered while polling); Select
 can open before discovery finishes (now reopened until the project is listed);
 a live render can swallow a row click (now repeated); a stress run that failed
 left its frame probe running.
+
+## Candidate `682c03fe` — 2026-12-21
+
+Reviewer: a separate review agent, not the author of the change. It modified
+no tracked file and made no commit, push or external action; its scratch files
+and its own evidence records are under `.tmp/review-682c03fe/`.
+
+### Decision
+
+**Blocked by one finding, R1 (medium, S01).** R1 is a real-path bypass of the
+Workspace Trust refusal that `473527d` introduced, confirmed by running the
+installed candidate on both Code - OSS and Cursor. Its fix changes the bundle,
+so it means a new candidate. Apart from R1 the reviewer would approve this
+candidate for Linux x64 Code - OSS 1.138.0 and Cursor 3.33.38 in its editor
+window: R2–R4 are low and do not block, F1–F11 are resolved as below, and
+every S01–S18 row other than S01 can be closed.
+
+### Revision audited
+
+`feat/d04-preview` at `7dca62f` (`origin/main...HEAD`); candidate
+`682c03fedeb046bb976f172c5f625c6a6a363382eab617a0f262eced85612d0c`, built from
+`0a69ddb`. `0a69ddb..7dca62f` changes only `docs/d04-security-review.md`,
+`docs/d04-validation.md` and `plans/d04-release.md`; the packaged readme
+differs from `README.md` only in the LICENSE link vsce rewrites. Code - OSS
+1.138.0 (`7debcd0e`, Arch `code 1.138.0-2`, Electron 42.11.18); Cursor
+3.33.38 (`a8bfc87b`, VS Code 1.147.0, Electron 40.10.6).
+
+### Findings
+
+- **R1 (medium, S01, blocking): turning Workspace Trust on without the
+  restart the editor asks for lets the product run in a folder that was never
+  trusted.** `src/extension.ts:34-41` reads `security.workspace.trust.enabled`
+  live on every check; `src/extension.ts:207-221` acts only when it turns off.
+  The setting is application-scoped (`scope:1` in the 1.138 workbench) and
+  takes effect only after a restart ("A setting has changed that requires a
+  restart"). Until then the trust service still treats every folder as trusted
+  (`vscode.workspace.isTrusted` stays `true`) while the product reads the new
+  `true`, so every guard passes. This is the path the README tells Cursor users
+  to take (step 1: set it to `true`); a user who cancels the restart dialog
+  gets full discovery and launch in an untrusted folder. The unit test encodes
+  the bypass as expected (`test/unit/editor.test.ts:320` sets trust on while
+  the fake keeps `isTrusted` true, then discovers and launches). Input: fresh
+  isolated profile with trust off (the harness's `trust-off` context), a copy
+  of the `d04-deno` fixture not recorded as trusted; Refresh, then set
+  `security.workspace.trust.enabled: true` in the profile's `settings.json`,
+  cancel the restart dialog, then Refresh, Select, Launch. Observed on both
+  Code - OSS and Cursor: before, the view shows "Turn on Workspace Trust …";
+  after, it lists `d04-deno` ("Dev task found"), Select offers it, and Launch
+  opens "Diagnostics port (4919 is the scaffold default)" (stopped there,
+  never confirmed the launch modal). Probe:
+  `.tmp/review-682c03fe/trust-restart-probe.mjs`. Confirmed by running, on
+  both products. Suggested fix: record the setting at activation and refuse
+  unless both the activation value and the current value are exactly `true`;
+  after any change to it, refuse with a "restart the editor" message until the
+  next activation. Add a unit test and an installed "turned on, not restarted"
+  row. Until fixed, `README.md:25` ("refused before the extension reads your
+  project") and `docs/security.md:59` ("every entry point also refuses") are
+  wrong.
+- **R2 (low, evidence data boundary; S01 rows, plan "sanitized" evidence):
+  the trust-off row records the whole machine's process list.**
+  `scripts/release/host-lanes.mjs:1484` stores
+  `snapshot: await host.procSnapshot()` in `driven`, and `trustOffLane`
+  spreads `...run` into the record. Observed: `hosts/{code-oss,cursor}/trust-off.json`
+  are about 380 KB each, holding about 860 processes in both the author's
+  records and the reviewer's — other users' and applications' full command
+  lines (browser, system services), 76 with home paths, and ten matching
+  credential-like words (token, key, auth and the like; not printed). Every
+  other row keeps only fixture-relevant processes. Fix: reduce the snapshot to
+  the editor's and the fixture's processes before writing the record.
+  Confirmed by running. Not blocking, because `.tmp` evidence is not committed
+  and is uploaded only after sanitization, but it enlarges what that
+  sanitization must catch.
+- **R3 (low, harness isolation; S17 rows): neither product's run is fully
+  isolated, though `docs/d04-validation.md:59` says "fresh, isolated
+  profile".** Cursor uses the user's real `~/.cursor` regardless of
+  `--user-data-dir`: during the reviewer's Cursor run (14:26–14:27) it wrote
+  `~/.cursor/projects/<fixture path>/{mcps,terminals}`,
+  `~/.cursor/projects/.agent-data-cleanup-2026-12-21`,
+  `~/.cursor/sandbox-policies`, `~/.cursor/shell-integration/zsh/*` and
+  `~/.cursor/skills-cursor/*` (the author's earlier runs left entries dated
+  2026-12-05 and 2026-12-17). It reads `~/.cursor/argv.json`, here with
+  `enable-crash-reporter: true`, and would load a global `~/.cursor/mcp.json`
+  (none here). Code - OSS reads `~/.vscode-oss/argv.json`; its shared trust
+  store is isolated now (the user's
+  `~/.vscode-oss-shared/sharedStorage/state.vscdb` hash `315217b7…` was
+  unchanged after every run). No trust or setting state leaked into a result
+  and no user settings file changed. Fix: run each product with an isolated
+  `HOME`, or state the limit in the validation record. Confirmed by running
+  (file mtimes).
+- **R4 (low, S08 harness): the egress classifier would not attribute traffic
+  from the product's helper processes to the product.**
+  `scripts/release/audit-network.mjs:82` and
+  `scripts/release/host-lanes.mjs:827` give every task that is neither the
+  extension host's own threads nor below a supervisor the role `editor`. The
+  product's helper children spawned directly by the extension host
+  (`deno --version`, `node --version`, `node npm-cli.js --version`;
+  `src/launch/executable.ts:106,129`) fall there, so a regression making one
+  connect remotely or through the proxy would be tallied as platform traffic,
+  not a violation. Today they run with fixed arguments and a PATH-only
+  environment (no proxy variables). Fix: give every descendant of the
+  extension host that is not editor tooling the extension-host role. Found by
+  reading the code, not run.
+- **Informational.**
+  - I1: the checker does not tie a record to the candidate's source commit:
+    the reviewer's records from `7dca62f` mixed with `0a69ddb` records passed
+    26/0/0. Records are unsigned; this is the known limit.
+  - I2: no record states the trust setting, but with `473527d` a trusted lane
+    passes only if `security.workspace.trust.enabled` is true and the folder
+    trusted, so the trusted rows are now self-checking. The earlier
+    `~/.vscode-oss-shared` fault is fixed by `--shared-data-dir`, a real 1.138
+    option in `main.js`; Cursor keeps trust in application storage (scope -1,
+    in the profile) and Code - OSS in shared storage (scope -2), both matching
+    `seedTrust`.
+  - I3: in Cursor, the very extension host that ran the product (the
+    supervisor's parent, `survivorRecords[].extensionHost: true`) stays up
+    after the window closes, in the author's records and the reviewer's;
+    whether the product deactivated there is not shown. Application processes
+    are gone and ports closed, which is all the README claims.
+  - I4: the README is slightly broader than what was exercised: "Node 24
+    (24.22.1 or later)" was exercised only on 24.22.1; Cursor was qualified
+    only with `--classic --skip-onboarding` ("in its editor window" covers
+    that; a default launch was not exercised).
+  - I5: the bidi-control hostile label is filtered out of the installed
+    exercise (the webview suite covers it); `bounds` is still empty for trusted
+    and crash records (F11 partly done).
+
+### F1–F11 of the `2a4d9b6f` review, verified
+
+- F1 resolved: `attachAnd` compares the running `product.nameLong` with
+  `--product`; runs recorded "Code - OSS" and "Cursor" with distinct
+  `buildKey`s; Microsoft VS Code is no longer claimed.
+- F2 resolved, confirmed by running: Code - OSS records copied to the Cursor
+  paths fail ("product … not cursor", "report one build"); fixing the product
+  field still fails on the identified editor; one byte appended to the archive
+  fails the hash.
+- F3 resolved in code and records: proxy hits are attributed while open via
+  `socketOwner`, thread groups taken from traced `clone`/`fork`; the records
+  attribute every hit to the editor (1 on Code - OSS; 25 on Cursor, to
+  `cursor.sh`, `gvt1` and `x.ai` hosts). Not re-run; R4 is a residual gap.
+- F4 resolved, confirmed by running: restart and reopen require the activated
+  Select list first (`atStart.activated.projects` 1 or 2 on both products,
+  status `null` or Idle, no panel).
+- F5 resolved with the maintainer's collector-drops exception: the stress
+  record shows every other indicator non-zero. Not re-run.
+- F6 resolved, confirmed by running: five approved hostile labels shown as
+  text, with no global, image or script effect, on both products.
+- F7 resolved, confirmed by running: the occupied-port launch gives
+  "Setu: Failed" with the neutral message on Deno and Node, on both products.
+- F8 resolved, confirmed by running: after Select every port closed, 0
+  supervisors, only the editor's JSON language server in the fixture.
+- F9 resolved: the bundle and README link `5b5d0d0f`.
+- F10 resolved in code: `stopOwned` rechecks start times;
+  `revalidatedCleanup` refuses group ≤ 1 and its own; each run takes a free
+  debugging port; recorded application processes were all gone in the
+  reviewer's runs (3, 9 and 11). Crash lane not re-run.
+- F11 partly, as the author states; R2 is a new evidence-size and
+  data-minimization regression.
+
+### Product change `473527d`
+
+The trust-enabled check comes first and sits in every guard (refresh, select,
+launch, inspect, the refresh callback). Turning the setting off stops the
+session and clears the list (unit-tested; the trust-off row shows it installed
+on both products: activation, the refusal in the view, Launch opening nothing,
+no Setu-TS file access in the bracket, 49191 closed). The setting is
+application-scoped, so a workspace `.vscode/settings.json` cannot set it. The
+defect is R1. The `--disable-workspace-trust` limit is correctly documented.
+
+### Harness changes
+
+`seedTrust`, `--shared-data-dir`, `npm --before` (`resolvedBefore` validated
+as an exact UTC time; fixtures still checked against the recorded lock), the
+trust-off lane and checker row, and the per-product options are correct and
+within the security model's boundaries, except as noted in R2–R4.
+
+### S01–S18 dispositions
+
+| ID  | Disposition                                                | Basis                                                                                                                                     |
+| --- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| S01 | **Insufficient (blocked, R1)**                             | Restricted, trust-off (re-run on both products), virtual and web rows pass; R1 refutes "refuses unless exactly true" on the real path     |
+| S02 | Closed                                                     | Regression 109/109; Bun-lock and nested-workspace refusal records                                                                         |
+| S03 | Closed                                                     | F8, re-run on both products                                                                                                               |
+| S04 | Closed                                                     | Regression; trusted lanes pair freshly on both products (re-run)                                                                          |
+| S05 | Closed                                                     | Regression; PATH executables in the trusted lanes                                                                                         |
+| S06 | Closed                                                     | F7, re-run                                                                                                                                |
+| S07 | Closed                                                     | Regression                                                                                                                                |
+| S08 | Closed, R4 noted                                           | Egress records and code; not re-run                                                                                                       |
+| S09 | Closed                                                     | F7 neutral message, re-run                                                                                                                |
+| S10 | Closed                                                     | Normal-cleanup and recorded-process checks, re-run on both products; I3 noted                                                             |
+| S11 | Closed                                                     | F4, re-run                                                                                                                                |
+| S12 | Closed                                                     | F6 re-run; CSP and documentation link from the egress records                                                                             |
+| S13 | Closed                                                     | Panel IPC suite; stress-burst record                                                                                                      |
+| S14 | Closed                                                     | Stress record within bounds; not re-run                                                                                                   |
+| S15 | Closed                                                     | Re-run trusted lanes (Clear, Stop, restart after activation)                                                                              |
+| S16 | Closed for Code - OSS                                      | Crash records and F10 code; not re-run; not claimed for Cursor                                                                            |
+| S17 | Closed for this archive's package and provenance; R3 noted | Audit, hash, reproducibility record, identity checks. A new candidate after R1 needs audit, reproducibility and every installed row again |
+| S18 | Closed (collector-drops exception)                         | Stress record; regression                                                                                                                 |
+
+### What the reviewer re-ran
+
+- `sha256sum` of the archive and its copy: `682c03fe…`; the `.sha256` file
+  agrees. `npm run audit:vsix -- .tmp/release/d04/setu-ts-devtool-0.0.1.vsix`:
+  pass. Direct inspection: nine entries; imports only `vscode` and `node:`; no
+  `globalState`, `workspaceState` or `secrets`; URLs are loopback plus the
+  three documentation links; the trust gate is in the bundle.
+- `SETU_TEST_EDITOR=/usr/bin/code-oss npm run test:host:vsix -- --product code-oss --trusted --trust-off --restricted`:
+  7 PASS (four trusted, normal, restricted with its control, trust-off).
+- `SETU_TEST_EDITOR=/usr/bin/cursor npm run test:host:vsix -- --product cursor --trusted --trust-off`:
+  6 PASS.
+- `npm run check:d04-evidence`: on the author's pristine `evidence-0a69ddb`,
+  26 pass, 0 fail, 0 open; on the combined tree with the reviewer's records,
+  26/0/0 (see I1). The F2 tamper checks failed as they should.
+- The R1 probe on both products (above).
+- `npm run check` and `npm run format:check` pass; `npm run test:coverage`
+  109/109, every file at or above 90% (`extension.ts` 98.66 / 92 / 100,
+  `context.ts` 100); `npm run test:release-unit` 177/177, every file at or
+  above 90%.
+
+The reviewer restored `.tmp/release/d04/evidence/` to the author's set
+(identical to `evidence-0a69ddb`); its own records are in
+`.tmp/review-682c03fe/evidence-review-run/`.
+
+### Limits
+
+Not re-run: egress, crash, stress, virtual, web, reproducibility and published
+preparation (judged from their records and the code). R4 comes from reading the
+code only. R1 was shown by editing the isolated profile's `settings.json`, not
+through the Settings UI; the editor raised its own restart dialog, which the
+reviewer cancelled. The reviewer's Cursor runs wrote into the user's real
+`~/.cursor` by the harness's design (R3); no settings files changed, and the
+Code - OSS shared store is unchanged. Records are unsigned JSON, trustworthy
+only as far as whoever runs the harness. Microsoft VS Code, Cursor's Agents
+window, remote, Windows and macOS were not tested; nothing beyond the claims
+was.
