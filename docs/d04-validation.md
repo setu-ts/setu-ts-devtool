@@ -9,26 +9,32 @@ the independent review is [d04-security-review.md](d04-security-review.md).
 | Item                   | Value                                                                                                                                      |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Archive                | `setu-ts-devtool-0.0.1.vsix`                                                                                                               |
-| SHA-256                | `682c03fedeb046bb976f172c5f625c6a6a363382eab617a0f262eced85612d0c`                                                                         |
-| Built from             | `feat/d04-preview` at `0a69ddb` (package, reproducibility and every installed run)                                                         |
+| SHA-256                | `6706a910bd9c2451aa091169af99c45e479288e24bb3cd9795a45b57e7b600de`                                                                         |
+| Built from             | `feat/d04-preview` at `9426121` (package, reproducibility and every installed run)                                                         |
 | Release set            | `@setu-ts/{common,diagnostics-plugin,kernel,runtime,testing,cli}@0.12.0`, resolved before 2026-11-07T16:14:50.087Z, digest `95ebde1286bc…` |
 | Framework commit       | `5b5d0d0f9f915e90ba9084a47c8e259bbe46897d` (`v0.12.0`)                                                                                     |
 | Tools                  | Node 24.22.1, npm 11.19.1, `tsx` 4.23.15, Deno 2.9.6                                                                                       |
 | Bundled framework code | `@setu-ts/common@0.12.0` and `@setu-ts/diagnostics-plugin@0.12.0`, from the npm registry                                                   |
 
-The candidate replaces `7490640f`. Since then:
+The candidate replaces `682c03fe`, which the independent review of 2026-12-21
+blocked on R1: turning Workspace Trust on without the restart the editor asks
+for let the product run in a folder never trusted. Since then:
 
-- **Workspace Trust off is refused** (`473527d`, a product change). Cursor
-  3.33 ships `security.workspace.trust.enabled` off, so every folder counts as
-  trusted and the trust refusal never applied; at the maintainer's decision
-  the extension now refuses unless that setting is exactly `true`.
-- **Cursor 3.33.38.** Cursor updated itself from 3.32.24; the maintainer chose
-  to requalify on it. The README names it and the trust requirement.
-- **Fixtures resolve as of the release.** `tsx` 4.23.16 appeared on
-  2026-12-12 and floated into a fresh Node fixture through the scaffold's
-  `^4.20.0`. The release record now carries the set's last publish time and
-  fixtures install with `npm --before` it; the six packages are unchanged and
-  the release digest is now `95ebde12`.
+- **A trust-setting change waits for a restart** (`fcc1b00`, a product
+  change). The extension records `security.workspace.trust.enabled` at
+  activation and refuses unless it was exactly `true` then and still is;
+  after any change to it, it refuses and asks for a restart until the next
+  activation.
+- **Review findings R2–R4 in the harness** (`1c10c49`): the trust-off record
+  no longer carries the machine's process list; each run has its own `HOME`;
+  egress attributes the product's helper programs to the product.
+- **Driver fixes** (`b1b3076`, `9426121`): Select retries refresh, and the
+  project is picked once any earlier Refresh has settled.
+
+Earlier changes since `7490640f`: Workspace Trust off is refused (`473527d`);
+Cursor 3.33.38 replaced 3.32.24 at the maintainer's decision (it is now held
+at that version); fixtures resolve as of the release set's publication, so
+the release digest is `95ebde12`.
 
 ## Package
 
@@ -43,19 +49,19 @@ The candidate replaces `7490640f`. Since then:
   module-resolution references (none); manifests checked; notices name both
   bundled packages. The bundle and README link the protocol at `5b5d0d0f`.
 - **Reproducibility** (`npm run test:reproducible-vsix`): two `git archive`
-  extractions of `0a69ddb` (136 files each, checked against the clean tree's
+  extractions of `9426121` (136 files each, checked against the clean tree's
   manifest) each installed, prepared both framework sets, built and packaged
   under `TZ=UTC`, `LC_ALL=C` and `SOURCE_DATE_EPOCH`; both produced the
   candidate, identical in all nine entries.
 - **Locks.** The root lock (384 packages) and the CLI lock (35) resolve every
   package from `registry.npmjs.org` with integrity.
-- **Coverage.** `npm run test:coverage` (109 tests) and `npm run
-test:release-unit` (177 tests) keep every source and release-script file at
+- **Coverage.** `npm run test:coverage` (110 tests) and `npm run
+test:release-unit` (182 tests) keep every source and release-script file at
   or above 90% branch, function and line coverage.
 
 ## Installed runs
 
-Linux 7.3.8 x64, 2026-12-17. Each run installs the candidate with the editor's
+Linux 7.3.8 x64, 2026-12-21. Each run installs the candidate with the editor's
 own CLI into a fresh, isolated profile, checks the installed files against the
 archive, checks that the running editor identifies as the product named, and
 drives the real window over loopback CDP. Evidence:
@@ -75,20 +81,25 @@ so each Code - OSS run gets its own `--shared-data-dir`; Cursor keeps it in
 the profile. Cursor's two options are its own: `--classic` opens the editor
 window (a relaunched profile can otherwise open the Agents, or Grok Build,
 window) and `--skip-onboarding` keeps its Grok Build sign-in screen off the
-editor. No account is used, and the Agents window is not qualified.
+editor. No account is used, and the Agents window is not qualified. Each run
+also has its own `HOME` (review R3): Cursor keeps `~/.cursor` whatever the
+profile, and both editors read `~/.<product>/argv.json`; only Deno's cache
+stays the user's, so the application runs as it would for the user. A
+fingerprint of the user's `~/.cursor`, `~/.vscode-oss` and
+`~/.vscode-oss-shared` was identical before and after the whole run.
 
-| Row                                           | Code - OSS | Cursor | What it showed                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| --------------------------------------------- | ---------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Trusted, Deno and Node, standalone and ws (4) | pass       | pass   | After Select: ports closed, no supervisor, only the editor's JSON language server in the fixture. Modal scope; capture, literal filter, selection, Clear without rewind, hide and reopen; five approved hostile labels shown as text with no effect; every recorded application process (3, 4, 7, 9) gone after close. Restart: activation proven, nothing restored; a launch on an occupied port failed with the neutral message; relaunch, Stop |
-| Normal cleanup summary                        | pass       | pass   | Every trusted fixture left no port open and no application process, after the close and after Stop. Code - OSS exited fully; Cursor stays up after its last window (19 editor processes per run, recorded), as it does without the extension                                                                                                                                                                                                      |
-| Restricted (file-traced)                      | pass       | pass   | Restricted Mode shown; no product command offered; no activation; no process touched a Setu-TS file during the invocations. Control: the same copy, trusted, activated the product and tripped the file gate (6 accesses on each)                                                                                                                                                                                                                 |
-| Workspace Trust off (file-traced)             | pass       | pass   | The product activated and its view showed "Turn on Workspace Trust (security.workspace.trust.enabled) to use this extension."; Launch opened no modal or input; no process touched a Setu-TS file during the commands; afterwards port 49191 closed and no supervisor                                                                                                                                                                             |
-| Virtual (file-traced)                         | pass       | pass   | In-memory folder; no product command offered; no activation; no Setu-TS file access                                                                                                                                                                                                                                                                                                                                                               |
-| Egress, Deno and Node standalone (2)          | pass       | pass   | Under `strace` the extension host reached only `127.0.0.1:49191` (Code - OSS 32 and 33 connections in 15 s; Cursor 337 and 338 in 95 s); no DNS, IPv6, proxy or remote attempt. Every proxy connection was the editor's own (Code - OSS one; Cursor 25, to `cursor.sh`, `x.ai` and `gvt1.com` hosts); webview fetch, image and socket blocked; one allowlisted documentation URL                                                                  |
-| Crash, Deno and Node workspace (2)            | pass       | —      | Extension host killed while Live: the application ended with it (7 and 9 recorded processes, none survived); the reopened profile activated and restored nothing                                                                                                                                                                                                                                                                                  |
-| Stress, Deno standalone                       | pass       | —      | 1,000 actions: p95 503 ms, max 672 ms (bound 750 ms / 2 s); RSS +32.8 MiB, heap +5.4 MiB; framework loss 39,136, host evictions 56,840, snapshot truncated, clipped nodes 924, relationships 3,566, timeline records 3,996; collector drops 0 (exception below); 100-message burst refused and recovered; 25 Clears, five reopens; five frame gaps over 50 ms (max 83 ms) in 31,245                                                               |
-| Web (product-independent)                     | pass       | shared | VS Code web 1.138.0 itself refused the extension ("not a web extension"); no command; no request to a diagnostics port                                                                                                                                                                                                                                                                                                                            |
-| Nested npm workspace, Bun lock (prepared)     | pass       | shared | Refused by launch preparation and by discovery on generated projects, each after its unmodified copy was accepted                                                                                                                                                                                                                                                                                                                                 |
+| Row                                           | Code - OSS | Cursor | What it showed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------------------------------- | ---------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Trusted, Deno and Node, standalone and ws (4) | pass       | pass   | After Select: ports closed, no supervisor, only the editor's JSON language server in the fixture. Modal scope; capture, literal filter, selection, Clear without rewind, hide and reopen; five approved hostile labels shown as text with no effect; every recorded application process (3, 4, 7, 9) gone after close. Restart: activation proven, nothing restored; a launch on an occupied port failed with the neutral message; relaunch, Stop                                                                                                      |
+| Normal cleanup summary                        | pass       | pass   | Every trusted fixture left no port open and no application process, after the close and after Stop. Code - OSS exited fully; Cursor stays up after its last window (19 editor processes per run, recorded), as it does without the extension                                                                                                                                                                                                                                                                                                           |
+| Restricted (file-traced)                      | pass       | pass   | Restricted Mode shown; no product command offered; no activation; no process touched a Setu-TS file during the invocations. Control: the same copy, trusted, activated the product and tripped the file gate (6 accesses on each)                                                                                                                                                                                                                                                                                                                      |
+| Workspace Trust off (file-traced)             | pass       | pass   | The product activated and its view showed "Turn on Workspace Trust (security.workspace.trust.enabled) to use this extension."; Launch opened no modal or input. Then, review R1's case: trust turned on in the profile, the editor's own "requires a restart" prompt declined; the view showed "Restart the editor to apply the Workspace Trust change." and Launch again opened nothing. No process touched a Setu-TS file during either phase; afterwards port 49191 closed, no supervisor; the record keeps only the editor tooling found (6–11 KB) |
+| Virtual (file-traced)                         | pass       | pass   | In-memory folder; no product command offered; no activation; no Setu-TS file access                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Egress, Deno and Node standalone (2)          | pass       | pass   | Under `strace` the extension host, and the product's helper programs it starts (traced `execve`), reached only `127.0.0.1:49191` (Code - OSS 47 and 51 connections in 36 s; Cursor 347 and 347 in about 130 s); no DNS, IPv6, proxy or remote attempt. Every proxy connection was the editor's own (Code - OSS one; Cursor 25, to `cursor.sh`, `x.ai` and `gvt1.com` hosts); webview fetch, image and socket blocked; one allowlisted documentation URL                                                                                                |
+| Crash, Deno and Node workspace (2)            | pass       | —      | Extension host killed while Live: the application ended with it (7 and 9 recorded processes, none survived); the reopened profile activated and restored nothing                                                                                                                                                                                                                                                                                                                                                                                       |
+| Stress, Deno standalone                       | pass       | —      | 1,000 actions: p95 504 ms, max 516 ms (bound 750 ms / 2 s); RSS +44.7 MiB, heap +11.3 MiB; framework loss 39,402, host evictions 56,574, snapshot truncated, clipped nodes 924, relationships 3,566, timeline records 3,996; collector drops 0 (exception below); 100-message burst refused and recovered; 25 Clears, five reopens; no frame gap over 50 ms (max 35 ms) in 75,133                                                                                                                                                                      |
+| Web (product-independent)                     | pass       | shared | VS Code web 1.138.0 itself refused the extension ("not a web extension"); no command; no request to a diagnostics port                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Nested npm workspace, Bun lock (prepared)     | pass       | shared | Refused by launch preparation and by discovery on generated projects, each after its unmodified copy was accepted                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Crash and stress run on Code - OSS, as the plan requires. The web and refusal
 rows run once and do not depend on the desktop product ("shared").
@@ -100,7 +111,7 @@ derives which from the running editor's `product.json`, so a missing dialog on
 Code - OSS still fails.
 
 `npm run check:d04-evidence`: **26 pass, 0 fail, 0 open.** The checker covers
-the evidence only; the candidate still needs the renewed independent review.
+the evidence only; the candidate still needs the independent re-review of the R1 fix.
 
 **Collector drops.** The stress gate requires every quality indicator except
 collector drops: the framework drops an event only on its own internal
@@ -128,31 +139,30 @@ run against the candidate on both products. "Regression" is
 milestone validation record. "F" names the finding of the `2a4d9b6f` review
 that the row's evidence now answers; the next review decides each disposition.
 
-| ID  | Prior evidence           | D04 command and result                                                                                                                                                       | Candidate  | Disposition    |
-| --- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------- |
-| S01 | D01, D02, D06 validation | Restricted (with trusted control), Workspace-Trust-off, virtual and web lanes pass on both products; regression (trust-off refusal); remote, Windows, macOS unit-tested only | `682c03fe` | pending review |
-| S02 | D01, D06                 | Regression (discovery and preflight suites); generated Bun-lock and nested-workspace refusals                                                                                | `682c03fe` | pending review |
-| S03 | D02, D06                 | Regression; trusted lanes on both products: after Select no port, supervisor or non-editor process (F8); the modal names every member                                        | `682c03fe` | pending review |
-| S04 | D02, D06, D04 pin move   | Regression (credential, sibling-blank and `.env` exercises on both runtimes); trusted lanes pair with fresh credentials on both products                                     | `682c03fe` | pending review |
-| S05 | D02, D06                 | Regression (executable, npm environment, recipe matching); trusted lanes on the PATH executables; nested-workspace refusal                                                   | `682c03fe` | pending review |
-| S06 | D02                      | Regression (occupied port, failed startup, fresh launch); installed occupied-port launch fails on both runtimes and products (F7)                                            | `682c03fe` | pending review |
-| S07 | D02, D03b                | Regression (transport and DTO suites)                                                                                                                                        | `682c03fe` | pending review |
-| S08 | D02, D03                 | Egress lanes on both products: every proxy connection attributed, none the product's (F3); `strace` role classification; webview CSP attempts                                | `682c03fe` | pending review |
-| S09 | D02, D03b                | Regression (neutral errors, deadline, renewal without retry); installed occupied-port failure shows the neutral Setu-TS message (F7)                                         | `682c03fe` | pending review |
-| S10 | D02, D06                 | Trusted lanes: recorded application processes gone (F10); normal-cleanup record on both products; regression (resistant child, early root exit)                              | `682c03fe` | pending review |
-| S11 | D03                      | Regression (generation races, trust turned off while Live); trusted lanes: Clear, Stop, close; restart proves activation before "nothing restored" (F4)                      | `682c03fe` | pending review |
-| S12 | D03                      | Webview suite; approved hostile labels shown as text with no effect (F6); CSP blocks fetch, image and socket; one fixed documentation URL                                    | `682c03fe` | pending review |
-| S13 | D03                      | Panel IPC suite; stress burst refused by the message budget and recovered                                                                                                    | `682c03fe` | pending review |
-| S14 | D03                      | Exact bound suites; stress lane within every bound                                                                                                                           | `682c03fe` | pending review |
-| S15 | D03                      | Trusted lanes: Clear empties the panel, Stop ends the capture, restart restores nothing after activation (F4); no persistence API in source                                  | `682c03fe` | pending review |
-| S16 | —                        | Crash lanes on both workspace fixtures, reopen after activation (F4); revalidated external cleanup with group guards (F10) on synthetic records                              | `682c03fe` | pending review |
-| S17 | —                        | Audit, reproducibility (fixtures resolved as of the release), published provenance, installed runs on Code - OSS and Cursor with identity checks (F1, F2)                    | `682c03fe` | pending review |
-| S18 | D03                      | Regression (loss and partial projection); every stress indicator shown except collector drops (F5)                                                                           | `682c03fe` | pending review |
+| ID  | Prior evidence           | D04 command and result                                                                                                                                                                                               | Candidate  | Disposition    |
+| --- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------- |
+| S01 | D01, D02, D06 validation | Restricted (with trusted control), Workspace-Trust-off (including turned on without a restart, R1), virtual and web lanes pass on both products; regression (both refusals); remote, Windows, macOS unit-tested only | `6706a910` | pending review |
+| S02 | D01, D06                 | Regression (discovery and preflight suites); generated Bun-lock and nested-workspace refusals                                                                                                                        | `6706a910` | pending review |
+| S03 | D02, D06                 | Regression; trusted lanes on both products: after Select no port, supervisor or non-editor process (F8); the modal names every member                                                                                | `6706a910` | pending review |
+| S04 | D02, D06, D04 pin move   | Regression (credential, sibling-blank and `.env` exercises on both runtimes); trusted lanes pair with fresh credentials on both products                                                                             | `6706a910` | pending review |
+| S05 | D02, D06                 | Regression (executable, npm environment, recipe matching); trusted lanes on the PATH executables; nested-workspace refusal                                                                                           | `6706a910` | pending review |
+| S06 | D02                      | Regression (occupied port, failed startup, fresh launch); installed occupied-port launch fails on both runtimes and products (F7)                                                                                    | `6706a910` | pending review |
+| S07 | D02, D03b                | Regression (transport and DTO suites)                                                                                                                                                                                | `6706a910` | pending review |
+| S08 | D02, D03                 | Egress lanes on both products: every proxy connection attributed, none the product's (F3); the product's helper programs counted as the product (R4); `strace` role classification; webview CSP attempts             | `6706a910` | pending review |
+| S09 | D02, D03b                | Regression (neutral errors, deadline, renewal without retry); installed occupied-port failure shows the neutral Setu-TS message (F7)                                                                                 | `6706a910` | pending review |
+| S10 | D02, D06                 | Trusted lanes: recorded application processes gone (F10); normal-cleanup record on both products; regression (resistant child, early root exit)                                                                      | `6706a910` | pending review |
+| S11 | D03                      | Regression (generation races, trust turned off while Live); trusted lanes: Clear, Stop, close; restart proves activation before "nothing restored" (F4)                                                              | `6706a910` | pending review |
+| S12 | D03                      | Webview suite; approved hostile labels shown as text with no effect (F6); CSP blocks fetch, image and socket; one fixed documentation URL                                                                            | `6706a910` | pending review |
+| S13 | D03                      | Panel IPC suite; stress burst refused by the message budget and recovered                                                                                                                                            | `6706a910` | pending review |
+| S14 | D03                      | Exact bound suites; stress lane within every bound                                                                                                                                                                   | `6706a910` | pending review |
+| S15 | D03                      | Trusted lanes: Clear empties the panel, Stop ends the capture, restart restores nothing after activation (F4); no persistence API in source                                                                          | `6706a910` | pending review |
+| S16 | —                        | Crash lanes on both workspace fixtures, reopen after activation (F4); revalidated external cleanup with group guards (F10) on synthetic records                                                                      | `6706a910` | pending review |
+| S17 | —                        | Audit, reproducibility (fixtures resolved as of the release), published provenance, installed runs on Code - OSS and Cursor with identity checks (F1, F2)                                                            | `6706a910` | pending review |
+| S18 | D03                      | Regression (loss and partial projection); every stress indicator shown except collector drops (F5)                                                                                                                   | `6706a910` | pending review |
 
 ## Release decision
 
 **Not yet releasable.** Every package, refusal, Code - OSS and Cursor row
-passes and the evidence checker reports no open row, but the candidate needs a
-renewed independent review: the last one approved `2a4d9b6f`, before the review
-fixes, Cursor and the Workspace Trust refusal. Creating the GitHub release
-remains a separate, explicitly authorized action.
+passes and the evidence checker reports no open row, but the R1 fix is a
+product change: the candidate needs the independent re-review. Creating the
+GitHub release remains a separate, explicitly authorized action.

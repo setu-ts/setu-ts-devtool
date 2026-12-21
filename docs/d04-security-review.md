@@ -508,3 +508,37 @@ Code - OSS shared store is unchanged. Records are unsigned JSON, trustworthy
 only as far as whoever runs the harness. Microsoft VS Code, Cursor's Agents
 window, remote, Windows and macOS were not tested; nothing beyond the claims
 was.
+
+### Author's resolution — 2026-12-21
+
+Not a review: the author's response to R1–R4, for the re-review to verify. New
+candidate `6706a910bd9c2451aa091169af99c45e479288e24bb3cd9795a45b57e7b600de`;
+every row passes from `9426121` (26 pass, 0 fail, 0 open), reproducible there.
+
+- **R1 — fixed** (`fcc1b00`, the one product change). The extension records
+  `security.workspace.trust.enabled` at activation and refuses unless it was
+  exactly `true` then and still is; after any change to the setting it
+  refuses with "Restart the editor to apply the Workspace Trust change." until
+  the next activation. The unit test that encoded the bypass now asserts the
+  refusal, and fails against the previous code. The trust-off row gains the
+  reviewer's case installed on both products: the setting turned on in the
+  profile, the editor's own "requires a restart" prompt declined; the view
+  then asks for a restart, Launch opens nothing, and no Setu-TS file is read.
+- **R2 — fixed** (`1c10c49`). The trust-off record keeps the verdict and the
+  editor tooling found, not the machine's process list: 6–11 KB instead of
+  about 380 KB.
+- **R3 — fixed** (`1c10c49`). Each run has its own `HOME`, so Cursor's
+  `~/.cursor` and both editors' `argv.json` are the run's; Deno's cache stays
+  the user's, so the application runs as it does for them. A fingerprint of
+  the user's `~/.cursor`, `~/.vscode-oss` and `~/.vscode-oss-shared` was
+  identical before and after the full run.
+- **R4 — fixed** (`1c10c49`). Egress traces `execve`; a process the extension
+  host starts, not through a supervisor, that runs `deno` or `node` takes the
+  extension host's role, so its traffic counts as the product's. Editor
+  tooling (Electron, `git`) keeps the editor's role. Unit-tested.
+
+Two driver defects surfaced while rerunning Cursor's egress lane and are fixed
+in the harness: Select retried without refreshing, so one slow discovery left
+the pick empty (`b1b3076`); and refreshing on each retry let an earlier
+Refresh land after the pick and clear the selection, so Launch failed
+(`9426121`). Neither touches the product.

@@ -752,7 +752,13 @@ a separate, explicitly authorized action.
    resolve as of the release set's publication (`npm --before`), after `tsx`
    4.23.16 floated into a fresh preparation. Candidate `682c03fe` audits
    clean, reproduces at `0a69ddb`, and every row passes: 26 pass, 0 fail,
-   0 open. Remaining: the renewed independent review.
+   0 open. Remaining: the renewed independent review. The review of
+   2026-12-21 blocked that candidate on R1: turning Workspace Trust on
+   without the restart the editor asks for let the product run in a folder
+   never trusted. Fixed in the product (`fcc1b00`: the setting must have been
+   true at activation and still be; any change waits for a restart), with
+   R2–R4 fixed in the harness; candidate `6706a910` passes every row from
+   `9426121`. Remaining: the re-review.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive
