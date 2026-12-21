@@ -295,29 +295,48 @@ test("a selected Node project that becomes a Deno project before launch is refus
   }
 });
 
-test("an editor with Workspace Trust off is refused, and turning it off stops a live session", async () => {
-  const fixture = await preparedProject(true),
-    ctx = context();
+test("Workspace Trust off is refused; a change applies only after a restart; turning it off stops a live session", async () => {
+  const fixture = await preparedProject(true);
   editor.workspace.workspaceFolders = [
     { uri: { scheme: "file", fsPath: fixture.root } },
   ];
+  // Window 1 starts with trust off (Cursor's default).
   editor.state.trustEnabled = false;
-  const api = activate(ctx);
-  const status = editor.statusItems.at(-1)!;
+  let ctx = context();
+  let api = activate(ctx);
   try {
-    // Off (Cursor's default): nothing is discovered, selected or launched.
     await editor.commands.executeCommand("setuDevtool.refresh");
     assert.equal(api.projectIds().length, 0);
     assert.match(api.rows()[0] ?? "", /Turn on Workspace Trust/);
     const asked = editor.state.details.length;
     await editor.commands.executeCommand("setuDevtool.launch");
     assert.equal(editor.state.details.length, asked, "no launch modal");
-    // A value that is not exactly true is not enforcement.
-    editor.setTrustEnabled("true");
+    // Review R1: turned on without the restart the editor asks for, the
+    // editor still treats every folder as trusted, so nothing may run.
+    editor.setTrustEnabled(true);
+    assert.match(api.rows()[0] ?? "", /Restart the editor/);
     await editor.commands.executeCommand("setuDevtool.refresh");
     assert.equal(api.projectIds().length, 0);
-    // On: the project is discovered and launches.
-    editor.setTrustEnabled(true);
+    assert.match(api.rows()[0] ?? "", /Restart the editor/);
+    await editor.commands.executeCommand("setuDevtool.select", "x");
+    await editor.commands.executeCommand("setuDevtool.launch");
+    assert.equal(editor.state.details.length, asked, "no launch modal");
+    // A value that is not exactly true is not enforcement either.
+    await deactivate();
+    for (const d of ctx.subscriptions) d.dispose();
+    editor.state.trustEnabled = "true";
+    ctx = context();
+    api = activate(ctx);
+    await editor.commands.executeCommand("setuDevtool.refresh");
+    assert.equal(api.projectIds().length, 0);
+    assert.match(api.rows()[0] ?? "", /Turn on Workspace Trust/);
+    await deactivate();
+    for (const d of ctx.subscriptions) d.dispose();
+    // After the restart (a new activation with trust on) it works.
+    editor.state.trustEnabled = true;
+    ctx = context();
+    api = activate(ctx);
+    const status = editor.statusItems.at(-1)!;
     await select(api);
     assert.ok(api.projectIds().length > 0);
     editor.state.confirmation = "Launch";
@@ -328,14 +347,18 @@ test("an editor with Workspace Trust off is refused, and turning it off stops a 
     // Another setting changing leaves the session alone.
     editor.configurationChanged.fire({ affectsConfiguration: () => false });
     assert.equal(status.text, "Setu: Live");
-    // Off while Live: the session stops and the list is cleared.
+    // Off while Live: the session stops and the list is cleared; turning it
+    // back on still waits for a restart.
     editor.setTrustEnabled(false);
     for (let i = 0; i < 100 && status.text === "Setu: Live"; i++)
       await delay(50);
     assert.notEqual(status.text, "Setu: Live");
     assert.equal(api.projectIds().length, 0);
     assert.equal(api.selected(), undefined);
-    assert.match(api.rows()[0] ?? "", /Turn on Workspace Trust/);
+    editor.setTrustEnabled(true);
+    await editor.commands.executeCommand("setuDevtool.refresh");
+    assert.equal(api.projectIds().length, 0);
+    assert.match(api.rows()[0] ?? "", /Restart the editor/);
   } finally {
     editor.state.trustEnabled = true;
     editor.state.confirmation = undefined;

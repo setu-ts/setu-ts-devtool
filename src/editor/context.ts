@@ -1,5 +1,10 @@
 export interface HostContext {
-  /** The editor enforces Workspace Trust (`security.workspace.trust.enabled`). */
+  /** `security.workspace.trust.enabled` changed since this window started. */
+  readonly trustChanged: boolean;
+  /**
+   * The editor enforces Workspace Trust: the setting was exactly true when
+   * this window started and still is.
+   */
   readonly trustEnabled: boolean;
   readonly trusted: boolean;
   readonly desktop: boolean;
@@ -8,6 +13,10 @@ export interface HostContext {
   readonly schemes: readonly string[];
 }
 export function refusal(context: HostContext): string | undefined {
+  // The editor applies a trust-setting change only after a restart; until
+  // then its trust state no longer matches the setting (review R1).
+  if (context.trustChanged)
+    return "Restart the editor to apply the Workspace Trust change.";
   // With Workspace Trust off every folder counts as trusted (Cursor ships it
   // off), so the trust refusal would never apply: refuse until it is on.
   if (!context.trustEnabled)

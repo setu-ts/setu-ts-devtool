@@ -31,13 +31,19 @@ export function activate(context: vscode.ExtensionContext): {
   let disposed = false,
     sample = false;
   let inspection: InspectionPanel | undefined;
+  // Only an explicit true counts as enforced. The setting applies only after
+  // an editor restart, so it must have been true when this window started
+  // and still be true now; any change refuses until the next activation.
+  const trustSetting = () =>
+    vscode.workspace
+      .getConfiguration("security")
+      .get<boolean>("workspace.trust.enabled") === true;
+  const trustAtActivation = trustSetting();
+  let trustChanged = false;
   const guard = () =>
     refusal({
-      // Only an explicit true counts as enforced.
-      trustEnabled:
-        vscode.workspace
-          .getConfiguration("security")
-          .get<boolean>("workspace.trust.enabled") === true,
+      trustChanged,
+      trustEnabled: trustAtActivation && trustSetting(),
       trusted: vscode.workspace.isTrusted,
       desktop: vscode.env.uiKind === vscode.UIKind.Desktop,
       remote: vscode.env.remoteName !== undefined,
@@ -208,6 +214,7 @@ export function activate(context: vscode.ExtensionContext): {
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (!event.affectsConfiguration("security.workspace.trust.enabled"))
         return;
+      trustChanged = true;
       const reason = guard();
       if (!reason) return;
       void session.stop();
