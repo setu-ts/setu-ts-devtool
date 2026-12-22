@@ -208,10 +208,12 @@ that the row's evidence now answers; the next review decides each disposition.
 
 ## Release decision
 
-**Pending a renewed independent review.** The independent re-review of
+**Releasable for the stated scope.** The independent re-review of
 `98fb9913` found S1 and S3 resolved and no blocking defect. `caf42c77`
 differed from it only in the wording of one refusal and in the README, and
 the maintainer decided on 2026-12-22 that it needed no further review.
-`a1f8cf82` also changes the trust gate's timing check (`bc85dcb`), which
-AGENTS.md requires an independent review to cover; it passes every row. Creating the
+`a1f8cf82` also changes the trust gate's timing check (`bc85dcb`); the
+renewed independent re-review of 2026-12-22 found that change correct, the
+candidate byte-reproducible and no blocking defect. Its findings U1–U6 are
+low or informational and remain open. Creating the
 GitHub release remains a separate, explicitly authorized action.

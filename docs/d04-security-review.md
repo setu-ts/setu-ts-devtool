@@ -883,3 +883,217 @@ user's editor folders were unchanged.
   process id; the stalled request is asserted as an error; quoted workflow
   action references are checked for pinning; each fixture package has its own
   integrity.
+
+## Candidate `a1f8cf82`: re-review, 2026-12-22
+
+The independent re-review follows, recorded verbatim.
+
+### Decision
+
+**Releasable for the stated scope**: the D04 free preview on Linux, on Code - OSS 1.138.0 and Cursor 3.33.38 in `--classic` mode.
+
+- **The CodeRabbit lateness finding is resolved.** `src/editor/run.ts:76` now compares the sum of the host's start delay and its own uptime with 30 s, once. The unit tests pin that boundary: six mutations of the expression each fail the suite. Both installed products demonstrate it. A host restarted about 22.5 s into the run, with the extension installed about 14–16 s later, adds up to about 37–38 s. No part reaches 30 s, but the sum is late, so the extension refuses with the T1 message. The old code would have accepted that activation.
+- **T1–T3 remain resolved.**
+  - The T1 refusal ("Restart the editor: this extension was not active when it started.") is in the bundle, and it appears in the late case on both products.
+  - The T2 and T3 wording is in `docs/d04-validation.md`, `docs/security.md` and the README.
+  - S1 scenarios A and B still refuse on both products.
+- The candidate is authentic and byte-reproducible from `541bbf6`. Every gate passes.
+- I found no blocking defect. U1 and U2 are low-severity gaps in the packaging auditor's static checks. They existed before this change: the CodeRabbit fixes close the literal cases only. U3–U6 are informational.
+
+Reviewer: a separate review agent that did not write this change. It modified no tracked file and made no commit, push, PR comment or other external action; `git status` at `a7cfaa5` is clean.
+
+- Scratch files are under `.tmp/review-a1f8cf82/`.
+- My rerun lane records replaced the matching 13 rows in `.tmp/release/d04/evidence/`.
+- The author's set in `evidence-541bbf6` is untouched.
+
+### Revision audited
+
+- Branch `feat/d04-preview` at `a7cfaa5`, reviewed over `5b102b6..a7cfaa5`:
+  - `945055a`, `5042042`, `33fa835`, `2d310ca`, `b0104bd` and `f5c7e65` were judged in earlier reviews or by the maintainer. I re-read their diff.
+  - `bc85dcb` holds the CodeRabbit fixes: `src/editor/run.ts`, the auditor, the evidence schema, the preparation script, the stress option and tests.
+  - `541bbf6` changes a test only.
+  - `a7cfaa5` changes docs only.
+- Product source changes since the last reviewed candidate (`98fb9913`):
+  - `src/editor/run.ts`: the lateness sum.
+  - `src/editor/context.ts`: the T1 wording.
+- Candidate `a1f8cf82a2a768e45d11f47b4607727406a4f52b97c577910cb481bd6a386ee3`, built from `541bbf6`.
+
+### What the reviewer ran
+
+- **Hash.**
+  - `candidate-a1f8cf82.vsix`, `setu-ts-devtool-0.0.1.vsix` and the `.sha256` file all give `a1f8cf82…`.
+  - The archive has 9 entries and `activationEvents: ["*"]`.
+  - `capabilities` is `{untrustedWorkspaces: {supported: false}, virtualWorkspaces: false}`.
+  - The bundle holds the T1 refusal once and no "finish enabling" text.
+- **Fresh canonical build.** `.tmp/review-a1f8cf82/scripts/rebuild.mjs` is the previous reviewer's script, retargeted to `541bbf6`. It runs `git archive` on that commit and then the repository's own `replicaBuild`. The result is byte-identical (`a1f8cf82…`; see `rebuild.json` and `rebuild.log`).
+- **Gates, all exit 0** (logs in `.tmp/review-a1f8cf82/`, summary in `gates.txt`):
+  - `npm run check` and `npm run format:check` pass.
+  - `npm run test:coverage`: 116/116.
+    - Every `src` file is at least 90% on branch, function and line.
+    - `run.ts` and `context.ts` are 100/100/100.
+    - `extension.ts` is 98.75 lines, 91.34 branches and 100 functions.
+    - The lowest values are 90.19 (`presentation.ts` branches) and 90.9 (`launcher.ts` functions).
+  - `npm run test:release-unit`: 183/183, every file at least 90%.
+  - `npm run build` passes.
+- **Mutation check of the boundary tests** (`out/unit/run.test.cjs`; each mutant was run, then deleted). Each of these replacements of the `late` expression makes `run.test` fail, so the tests pin the sum, the `>` comparison, the tick rate and the 30 s constant:
+  - the old pair of separate checks;
+  - `Math.max` of the two parts;
+  - `>=` instead of `>`;
+  - ticks divided by 1000;
+  - a limit of 40 s;
+  - `late: false`.
+- **Trust-gate probes.** `.tmp/review-a1f8cf82/scripts/u-probe.mjs` is adapted from the previous reviewer's `t-probe.mjs`. It drives the installed candidate in the harness's isolated profiles. It never confirms a launch and presses Escape on every prompt.
+  - **S1 A and B, `trustoff`, both products.** The setting is turned on in the isolated `settings.json` and the editor's restart dialog is cancelled. Then:
+    - B: Developer: Restart Extension Host.
+    - C: Developer: Reload Window.
+    - D: SIGKILL of the owned extension host, which the editor restarts automatically.
+    - E: a second window opened through the editor's CLI.
+
+    Results:
+    - The view says "Turn on Workspace Trust…" while the setting is off. After the cancelled restart and after B, it says "Restart the editor to apply the Workspace Trust change." There is no Select list, no launch input and no dialog.
+    - C, D and E: the product is not active, because the window is in Restricted Mode.
+    - Every extension host's parent is the editor's main process: Code - OSS pid 2267480, Cursor pid 2276499.
+    - The stored record holds only `{run: <sha256>, enabledAtStart: false, changed: true}`.
+
+  - **Late activation, `late-sum`, both products.** The probe starts the editor with the extension not installed and the folder trusted. About 22 s into the run it runs Restart Extension Host. It then installs the candidate with the editor's own CLI into the running profile.
+    - Code - OSS: the new host started 22.54 s after the main process, and the activation came 14.47 s into the host's life.
+    - Cursor: the four new per-window hosts started 22.56 s after main, and the activation came about 15.9 s in.
+    - In both, no part exceeds 30 s but the sum is about 37–38 s. The view shows "Restart the editor: this extension was not active when it started.", Select offers nothing, Launch does nothing, and no record is written.
+  - **Control, `early-install`, both products.** Installing the same way about 2.6 s into the run activates with `*`. The extension writes `{enabledAtStart: true, changed: false}`, discovers the project and offers the launch input. This shows that the refusal above comes from lateness, not from the CLI install route.
+  - **A first, mis-timed Cursor `late-sum` run.**
+    - The probe waited for a host that already existed, so the install came at about 21.8 s. The host restart then finished at 22.56 s, and the activation came 2.12 s later, about 24.7 s into the run.
+    - The extension correctly treated this as the run's start: it made a record and offered a launch. That is the designed 30 s window, not a bypass; the setting was on from the start.
+    - That log was overwritten by the corrected run.
+
+- **Lanes.**
+  - `SETU_TEST_EDITOR=/usr/bin/code-oss npm run test:host:vsix -- --product code-oss --trust-off --trusted --restricted`: 7 PASS.
+  - `SETU_TEST_EDITOR=/usr/bin/cursor npm run test:host:vsix -- --product cursor --trust-off --trusted`, first run: 3 PASS (trusted d04-deno, trusted d04-deno-ws, trust-off) and 3 FAIL (trusted d04-node, trusted d04-node-ws, process normal). The failures are "Timed out waiting for a Live session", with the status bar showing "Setu: Failed" (U3).
+  - Immediate rerun with `--trusted`: 5/5 PASS (four trusted and normal cleanup).
+  - Both trust-off records show:
+    - startup activation `['*']`;
+    - Launch offered with no dialog and no input in all three phases;
+    - after the turn-on and after the host restart, the view shows "Restart the editor to apply the Workspace Trust change.";
+    - 0 file violations.
+- **Evidence checker.** `npm run check:d04-evidence` on my 13 rerun rows plus the author's other rows: "releasable: 26 pass, 0 fail, 0 open (a1f8cf82…)".
+  - The rerun records name `sourceCommit` `a7cfaa5`, whose `src` and `scripts` equal `541bbf6`.
+  - The first run's two failure screenshots are moved to `.tmp/review-a1f8cf82/cursor-run1-failures/`.
+- **Auditor probes.**
+  - `scripts/dyn-probe.mjs` runs `analyzeBundle` on module-load variants (U2).
+  - `scripts/url-probe.mjs` runs `auditVsix` on canonical archives whose `extension.cjs` holds URL variants (U1).
+- **Isolation.**
+  - I fingerprinted path, size and mtime of `~/.cursor`, `~/.vscode-oss`, `~/.vscode-oss-shared`, `~/.config/Cursor` and `~/.config/Code - OSS` (422,031 entries) before and after all runs: 7 probe runs and 4 lane invocations. They are identical (`home-before.txt` and `home-after.txt`).
+  - Every probe editor ran with `HOME=<scratch>/home`, confirmed from its `/proc/<pid>/environ`.
+  - No process with the review, profile or fixture paths survived. The harness stopped Cursor's recorded survivors.
+
+### Trust-gate analysis (run.ts)
+
+- **Inputs.**
+  - `self - main` is the time from the main process's start to the extension host's start. Both come from `/proc` start ticks, which count boot time, suspend included.
+  - `process.uptime()` is CLOCK_MONOTONIC from Node's initialisation in the host, which excludes suspend.
+  - Their sum covers the time from the editor's start to the activation. Two parts are left out:
+    - the time from the host's exec to Node's initialisation, a fraction of a second;
+    - time the machine was suspended while the host ran.
+
+  Neither widens the time a user is actually at the machine to act in beyond the documented 30 s, so neither is a bypass. Suspend before the host starts only makes activations late (fail-closed). No wall clock is used, so changing the system clock has no effect.
+
+- **USER_HZ.** It is fixed at 100 on the qualified Linux ABIs. A higher rate would only make more activations count as late.
+- **Restart Extension Host, Reload Window, a crash, a second window.** Each is a new host process under the same main process. Measured from the main process, it is late. The record for that main process is kept, and the extension refuses whenever the setting differs from the starting value. I confirmed this on both products.
+- **Cursor with no windows.** Cursor's main process outlives its last window, and a window opened later is late:
+  - With a record from earlier in the run, the extension behaves correctly.
+  - Without one, it refuses until Cursor is quit. That fails closed, and the README says to quit Cursor.
+- **Very slow startups.** An activation more than 30 s after the main process starts refuses on every start. The sum makes this slightly stricter than before. It fails closed. The measured activation delay is 1.5–2.7 s.
+- **Residual.** A change to the setting within the run's first 30 s and before the first activation is still not detected. This is T3, documented.
+
+### Findings
+
+- **U1 (low; packaging audit, S08 egress): the static URL audit misses escaped or upper-case URLs, and a port placeholder whose runtime value contains userinfo.**
+  - **Where:** `scripts/release/audit-vsix.mjs:347` (the textual URL scan) and `:54-58` (`isLoopback`).
+  - **Scenario:** confirmed by `url-probe.mjs`. A canonical archive whose `extension.cjs` adds one of these strings passes the audit with no failures:
+    - `"http://127.0.0.1:80\u0040example.invalid/x"`, which is `127.0.0.1:80@example.invalid` at runtime;
+    - `"http:\/\/example.invalid/x"`;
+    - `"HTTP://example.invalid/x"`;
+    - `` `http://127.0.0.1:${p}/x` ``, where `p` at runtime could be `"80@host"`.
+
+    The literal `http://127.0.0.1:80@example.invalid/x` is now refused, so the CodeRabbit case is closed. This gap existed before `bc85dcb` and is not a regression. The candidate's bundle comes from the project's own esbuild build and contains none of these forms.
+
+  - **Suggested fix:** run the URL scan over `esbuild.transform(text, {charset: "utf8"})` output, which turns `\u0040` and `\/` back into plain characters, and match the scheme case-insensitively.
+
+- **U2 (low; packaging audit): the new dynamic-load refusal covers only direct calls, so `analyzeBundle` still misses aliased and indirect loads.**
+  - **Where:** `scripts/release/audit-vsix.mjs:191-223`.
+  - **Scenario:** confirmed by `dyn-probe.mjs`.
+    - These report nothing: `const r = require; r(process.env.X)`, `require.call(null, x)`, `process.mainModule.require(x)`, `eval("require")(x)`, `new Function(...)` and `globalThis["req"+"uire"](x)`.
+    - A `require(cond ? "node:fs" : "evil")` is reported as importing `evil`, which is correct.
+    - ``import(`./x/${v}.js`)`` makes the build throw, and the audit records "does not parse", so it fails closed.
+
+    The author's summary ("`import()` and `require()` of a non-literal are reported") is accurate only for direct calls. None of these forms occurs in the candidate's three bundles (checked with grep).
+
+  - **Suggested fix:** add `eval`, `Function`, `process.mainModule` and `module.require` to `FORBIDDEN_REFERENCES`. Treat `require` used other than as a callee with a string-literal argument as a forbidden reference. One way: define `require` to a marker, then reject any marker occurrence not of the form `marker("…")`.
+
+- **U3 (informational; qualification, fails closed): an intermittent Node launch failure on Cursor.**
+  - **What happened:** in my first Cursor lane run, the trusted d04-node and d04-node-ws rows and normal cleanup failed with "Timed out waiting for a Live session" (180 s), and the status bar showed "Setu: Failed". The same lanes passed 5/5 on an immediate rerun with unchanged inputs. The Code - OSS Node rows passed. During a later node launch on Cursor, the application and diagnostics listeners were up and answered (diagnostics 400 without credentials, app 200).
+  - **Cause:** not determined.
+  - **Effect:** the launch, connection and session code paths are unchanged by this diff. A failed launch ends in "Failed" with cleanup, which the passing normal-cleanup lane confirms.
+  - **Suggested follow-up:** record the connection's failure stage in the lane detail, so that a repeat can be attributed.
+
+- **U4 (informational; hardening, S01): `late` fails open on a non-finite value.**
+  - **Where:** `src/editor/run.ts:76`.
+  - **Scenario:** `NaN > 30` is false, so a non-finite sum would count as not late. This is not reachable today: `startTicks` returns only safe integers and `process.uptime()` is finite. It is a cheap invariant to keep.
+  - **Suggested fix:** `late: !(sum <= START_SECONDS)`, with a unit case for a non-finite `uptime`.
+
+- **U5 (informational; existed before this change, outside the diff; process boundary).**
+  - **Observed:** on Cursor, the launched application process (`node … tsx/dist/preflight.cjs … main.dev.ts`, pid 2454320) held open descriptors inherited from the extension host. They include `exthost/exthost.log`, other extension output logs and `/usr/lib/electron40/v8_context_snapshot.bin`.
+  - **Impact:** the application runs as the same user, so it gains no privilege, but it can write to the editor's log files through `/proc/self/fd`.
+  - **Not checked:** I did not check Code - OSS.
+  - **Suggested fix:** have the supervisor close inherited descriptors above stdio before it executes the runtime, or document the behaviour.
+
+- **U6 (informational; test only).** `unpinned()` in `test/release/docs.test.mjs:33-36` does not see a flow-mapping step such as `- { uses: actions/checkout@v4 }`. The current workflows do not use that form.
+  - **Suggested fix:** parse the workflow YAML, or also match `uses:` after `{` or `,`.
+
+### Other changes since `98fb9913`
+
+- **Auditor.**
+  - The entry-count limit (64) and the declared-size limit (32 MiB) are checked before inflation. `validateEntrySizes` holds each entry to its declared size. A breach rejects with "archive is unreadable", which is a failure.
+  - The manifest object check is sound.
+  - In `analyzeBundle`, an error that is not a dynamic-load error is still thrown and recorded as "does not parse". A dynamic-load error leaves the imports incomplete, but it already adds a failure. Both cases fail closed.
+- **Evidence schema.** The string guards and the round-trip check of `instant()` are correct: a fraction of other than 3 digits is refused, which is conservative. All 26 real records validate.
+- **Preparation.**
+  - The starter must now refuse: a success throws.
+  - `collectGenerated` requires an entry for every template project and template workspace member that was not refused. It excuses only the basenames that `scaffoldTemplates` recorded. A refused basename is excused in both runtimes, but each runtime's starter is itself required to refuse, so this hides nothing.
+  - The local `require` helper shadows nothing in this ES module.
+- **Stress.** `requestTimeoutMs` keeps its 10 s default. With the timeout handler removed, the test would hang instead of passing.
+- **The trust-off status test** now waits for Idle exactly.
+- **The spawn-error test** no longer signals process group 4242.
+- **`release-set.mjs`** gives each package its own integrity.
+- **Harness.** The `record.detail.detail` path and the web record's `runtime: null` were judged in the `98fb9913` review.
+- Nothing here weakens what a check proves.
+- **Process ownership, credentials and the webview.** No change.
+
+### What could not be verified
+
+- **Lanes not rerun:** egress, crash, stress, virtual, web, published-framework and `test:reproducible-vsix`. I judged them from the author's `evidence-541bbf6` records, which pass in the combined check. I made one replica rather than running the two-replica script, so as not to overwrite `reproducibility.json`.
+- **U3:** the cause of the first-run Cursor Node failure is unknown.
+- **Not exercised:**
+  - a real suspend and resume;
+  - a slow startup longer than 30 s;
+  - a Cursor window opened after the last window closed;
+  - enabling an extension that was previously disabled (only install was tested);
+  - a change of the setting before the first activation (T3);
+  - Cursor's Agents (Grok Build) window.
+- **`process.uptime()` in the host** was not read directly. Its base is inferred from the outcomes: an activation about 14–16 s into the host's life, with the host started 22.5 s after main, was late.
+- **Setting changes** were made by editing the isolated `settings.json`, not through the Settings UI. The restart the editor itself offers was not rerun.
+- **Untested platforms:** Microsoft VS Code, remote windows, Windows and macOS.
+
+### Reviewer's files
+
+All under `.tmp/review-a1f8cf82/`:
+
+- scripts `scripts/{rebuild.mjs,u-probe.mjs,dyn-probe.mjs,url-probe.mjs,summ.cjs}`;
+- probe logs `probe-{code-oss,cursor}-{trustoff,late-sum,early-install}.log`;
+- `rebuild.json` and `rebuild.log`;
+- gate logs `{check,format-check,test-coverage,test-release-unit,build}.log` and `gates.txt`;
+- lane logs `lane-code-oss.log`, `lane-cursor.log` (first run, with the U3 failures) and `lane-cursor-2.log`, and the checker log `evidence-check.log`;
+- the first run's failure screenshots in `cursor-run1-failures/`;
+- home fingerprints `home-before.txt` and `home-after.txt`;
+- the PR 18 thread export `pr18-comments.txt`.
+
+Rerun records are in `.tmp/release/d04/evidence/hosts/{code-oss,cursor}/` and `.tmp/release/d04/evidence/process/{code-oss,cursor}-normal.json`.

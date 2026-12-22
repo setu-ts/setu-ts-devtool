@@ -772,8 +772,9 @@ a separate, explicitly authorized action.
    review. The CodeRabbit review of PR 18 found the 30-second check summed
    wrongly (fixed in `bc85dcb`, with auditor, schema and preparation
    hardening); candidate `a1f8cf82` passes every row from `541bbf6`.
-   Remaining: the renewed independent review of that trust-gate change,
-   then the release.
+   The renewed independent re-review of 2026-12-22 passed it with no
+   blocking defect (U1–U6 low or informational, open). Remaining: the
+   release.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive
