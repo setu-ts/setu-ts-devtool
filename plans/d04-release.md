@@ -511,10 +511,10 @@ SETU_TEST_EDITOR=/absolute/code-oss npm run test:host:vsix -- \
   --product code-oss --all-local-contexts
 SETU_TEST_EDITOR=/absolute/cursor npm run test:host:vsix -- \
   --product cursor --all-local-contexts
-npm run test:egress -- --product code-oss
-npm run test:egress -- --product cursor
-npm run test:stress -- --product code-oss
-npm run test:crash -- --product code-oss
+SETU_TEST_EDITOR=/absolute/code-oss npm run test:egress -- --product code-oss
+SETU_TEST_EDITOR=/absolute/cursor npm run test:egress -- --product cursor
+SETU_TEST_EDITOR=/absolute/code-oss npm run test:stress -- --product code-oss
+SETU_TEST_EDITOR=/absolute/code-oss npm run test:crash -- --product code-oss
 npm run check:d04-evidence
 ```
 
