@@ -856,3 +856,30 @@ unchanged; the maintainer chose wording and documentation for T1 over
 - **T3.** The README's 30-second wording is no longer absolute, and
   `docs/security.md` states that a change in the editor's first seconds,
   before the extension activates, is not detected.
+
+### Author's resolution — 2026-12-22 (CodeRabbit review of PR 18)
+
+Not a review: the author's response to CodeRabbit's findings on PR 18. New
+candidate `a1f8cf82a2a768e45d11f47b4607727406a4f52b97c577910cb481bd6a386ee3`,
+built, reproduced and run from `541bbf6`: 26 pass, 0 fail, 0 open, and the
+user's editor folders were unchanged.
+
+- **Trust gate (major).** `editorRun` bounded the host's delay after the
+  editor and the host's own uptime separately, so an activation at second 50
+  (host started at 25, activated 25 later) counted as part of the run's start
+  and could record a setting turned on after it. Lateness is now their sum
+  compared once with 30 seconds (`src/editor/run.ts`, `bc85dcb`); the test of
+  that case fails on the old code. This touches the trust gate, so it needs a
+  renewed independent review.
+- **Auditor.** Loopback URLs are checked by authority, so userinfo cannot name
+  another host; at most 64 entries and 32 MiB of declared content are read;
+  `import()` and `require()` of a non-literal are reported; a manifest that is
+  not an object is refused.
+- **Evidence schema.** Pattern-checked fields must be strings, and timestamps
+  real UTC instants.
+- **Preparation.** The starter must refuse, and every other enabled template
+  must render a development entry.
+- **Tests.** The trust-off wait ends at Idle; the spawn-error stop carries no
+  process id; the stalled request is asserted as an error; quoted workflow
+  action references are checked for pinning; each fixture package has its own
+  integrity.

@@ -769,7 +769,11 @@ a separate, explicitly authorized action.
    docs. Answered with wording and documentation (`2d310ca`); candidate
    `caf42c77` passes every row. The maintainer decided on 2026-12-22 that
    this wording and documentation change needs no further independent
-   review. Remaining: the release.
+   review. The CodeRabbit review of PR 18 found the 30-second check summed
+   wrongly (fixed in `bc85dcb`, with auditor, schema and preparation
+   hardening); candidate `a1f8cf82` passes every row from `541bbf6`.
+   Remaining: the renewed independent review of that trust-gate change,
+   then the release.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive
