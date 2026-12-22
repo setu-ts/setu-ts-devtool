@@ -29,11 +29,32 @@ test("the packaged README carries no digest", async () => {
   assert.doesNotMatch(await read("README.md"), /\b[0-9a-f]{64}\b/);
 });
 
+/** Every `uses:` reference not pinned to a full commit hash, quoted or not. */
+const unpinned = (text) =>
+  [...text.matchAll(/^\s*(?:-\s+)?uses:\s*(["']?)([^"'\s#]+)\1/gm)]
+    .map(([, , use]) => use)
+    .filter((use) => !/^[\w./-]+@[0-9a-f]{40}$/.test(use));
+
 test("workflow actions are pinned to full commit hashes", async () => {
+  const hash = "0123456789abcdef0123456789abcdef01234567";
+  assert.deepEqual(unpinned('      - uses: "actions/checkout@v4"\n'), [
+    "actions/checkout@v4",
+  ]);
+  assert.deepEqual(unpinned("      - uses: 'actions/checkout@v4'\n"), [
+    "actions/checkout@v4",
+  ]);
+  assert.deepEqual(unpinned("        uses: actions/setup-node@v4\n"), [
+    "actions/setup-node@v4",
+  ]);
+  assert.deepEqual(unpinned(`      - uses: "actions/checkout@${hash}"\n`), []);
+  assert.deepEqual(
+    unpinned(`      - uses: actions/checkout@${hash} # v4\n`),
+    [],
+  );
   for (const file of await readdir(".github/workflows")) {
     const text = await read(`.github/workflows/${file}`);
-    for (const [, action, ref] of text.matchAll(/uses: ([\w./-]+)@(\S+)/g))
-      assert.match(ref, /^[0-9a-f]{40}$/, `${file}: ${action}@${ref}`);
+    assert.match(text, /uses:/, `${file} uses no actions`);
+    assert.deepEqual(unpinned(text), [], file);
   }
   const ci = await read(".github/workflows/ci.yml");
   assert.match(ci, /^ {2}linux:$/m);
