@@ -40,6 +40,7 @@ export async function load(
     send,
     ratePerSecond = Infinity,
     now = Date.now,
+    requestTimeoutMs = 10_000,
   } = {},
 ) {
   const agent = new Agent({ keepAlive: true, maxSockets: concurrency });
@@ -48,7 +49,7 @@ export async function load(
     (() =>
       new Promise((resolveOne) => {
         const req = request(
-          { host: "127.0.0.1", port, path, agent, timeout: 10_000 },
+          { host: "127.0.0.1", port, path, agent, timeout: requestTimeoutMs },
           (res) => {
             res.resume();
             res.on("end", () => resolveOne(res.statusCode));

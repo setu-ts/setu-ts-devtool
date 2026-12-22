@@ -512,7 +512,10 @@ test("the editor CLI runs in its own group, logs bounded, and reports its exit",
   assert.deepEqual(await editor.exit, { code: 0, signal: null });
   assert.equal(editor.exited(), true);
   editor.stop();
-  const failing = fakeChild(undefined);
+  // No process id: stop() must not signal a process group (a default
+  // parameter would turn undefined back into 4242).
+  const failing = fakeChild();
+  failing.pid = undefined;
   const broken = startEditor("code", [], {}, () => failing);
   broken.stop();
   failing.emit("error", new Error("ENOENT"));

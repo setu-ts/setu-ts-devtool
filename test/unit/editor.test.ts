@@ -398,9 +398,10 @@ test("Workspace Trust off is refused; a change applies only after an editor rest
     // Off while Live: the session stops and the list is cleared; turning it
     // back on still waits for a restart of the editor.
     editor.setTrustEnabled(false);
-    for (let i = 0; i < 100 && status.text === "Setu: Live"; i++)
-      await delay(50);
-    assert.notEqual(status.text, "Setu: Live");
+    // Idle only: Stopping and Cleanup required both mean it still runs.
+    const text = (): string => status.text;
+    for (let i = 0; i < 100 && text() !== "Setu: Idle"; i++) await delay(50);
+    assert.equal(text(), "Setu: Idle");
     assert.equal(api.projectIds().length, 0);
     assert.equal(api.selected(), undefined);
     editor.setTrustEnabled(true);

@@ -61,6 +61,15 @@ test("missing, invalid and unknown fields are each reported", () => {
     ["logs", ["../escape.log"]],
     ["logs", ["a/../../b"]],
     ["result", "skip"],
+    // Strings only: RegExp.test would coerce these to matching text.
+    ["sourceCommit", ["c".repeat(40)]],
+    ["releaseSetSha256", ["b".repeat(64)]],
+    ["candidateSha256", ["a".repeat(64)]],
+    ["logs", [null]],
+    // The pattern alone accepts impossible dates and times.
+    ["startedAt", "2026-99-99T99:99:99Z"],
+    ["startedAt", "2026-02-30T10:00:00Z"],
+    ["endedAt", "2026-11-12T24:00:00.000Z"],
   ])
     assert.deepEqual(
       validateEvidence({ ...record, [field]: value }),

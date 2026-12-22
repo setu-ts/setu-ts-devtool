@@ -70,9 +70,10 @@ export function editorRun(source = runSource): EditorRun {
       key: createHash("sha256")
         .update(`${boot}\0${parent}\0${main}`)
         .digest("hex"),
-      late:
-        source.uptime() > START_SECONDS ||
-        (self - main) / TICKS_PER_SECOND > START_SECONDS,
+      // From the editor's start to now: the host's delay after the editor
+      // plus the host's own uptime. Each part alone can stay under the
+      // limit while their sum does not.
+      late: (self - main) / TICKS_PER_SECOND + source.uptime() > START_SECONDS,
     };
   } catch {
     return { key: undefined, late: true };

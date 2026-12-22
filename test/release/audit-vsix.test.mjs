@@ -152,6 +152,25 @@ test("unreadable and oversize archives", async () => {
   const corrupt = rawZip([{ name: "a", data: "hello", method: 0 }]);
   corrupt[30 + 1] = 0x58;
   await fails(corrupt, /a: CRC-32 mismatch/);
+  // Bounded before inflating: entry count and the sum of declared sizes.
+  const many = rawZip(
+    Array.from({ length: 65 }, (_, i) => ({
+      name: `f${String(i).padStart(2, "0")}`,
+      data: "x",
+    })),
+  );
+  assert.deepEqual((await audit(many)).failures, [
+    "archive is unreadable: more than 64 entries",
+  ]);
+  const bulky = rawZip(
+    Array.from({ length: 5 }, (_, i) => ({
+      name: `b${i}`,
+      data: Buffer.alloc(8 * 1024 * 1024),
+    })),
+  );
+  assert.deepEqual((await audit(bulky)).failures, [
+    "archive is unreadable: more than 33554432 bytes of content",
+  ]);
 });
 
 test("content markers, absolute paths and caller-forbidden strings", async () => {
@@ -225,6 +244,27 @@ test("remote URLs, images and stylesheet resources", async () => {
     ),
     /extension\.cjs references http:\/\/10\.0\.0\.1/,
   );
+  // The loopback prefix with userinfo names another host.
+  await fails(
+    await canonical(
+      edit(
+        "extension/dist/extension.cjs",
+        (old) => old + ';"http://127.0.0.1:80@example.invalid/x";',
+      ),
+    ),
+    /extension\.cjs references http:\/\/127\.0\.0\.1:80@example\.invalid\/x/,
+  );
+  const loopback = await audit(
+    await canonical(
+      edit(
+        "extension/dist/extension.cjs",
+        (old) =>
+          old +
+          ';"http://127.0.0.1:";`http://127.0.0.1:${p}/ready`;"http://127.0.0.1:8080/x";',
+      ),
+    ),
+  );
+  assert.deepEqual(loopback.failures, []);
   await fails(
     await canonical(
       edit("extension/readme.md", (old) => old + "![x](logo.png)\n"),
@@ -252,6 +292,21 @@ test("runtime imports and Deno or module-resolution references are parsed, not g
     "a Deno global (Deno)",
     "module resolution (require.resolve)",
   ]);
+  // A load esbuild cannot resolve never reaches the import check.
+  for (const load of ["import(process.env.M)", "require(process.env.M)"])
+    assert.deepEqual(
+      (await analyzeBundle("x.js", `${load};import("node:fs");`)).references,
+      ["a module load esbuild cannot resolve statically"],
+    );
+  await fails(
+    await canonical(
+      edit(
+        "extension/dist/supervisor.mjs",
+        (old) => old + ";import(process.env.SETU_RUNTIME_MODULE);",
+      ),
+    ),
+    /supervisor\.mjs references a module load esbuild cannot resolve/,
+  );
   await fails(
     await canonical(
       edit(
@@ -338,6 +393,11 @@ test("package.json, vsixmanifest and content types", async () => {
     await canonical(edit("extension/package.json", () => "{")),
     /is not JSON/,
   );
+  for (const value of ["null", "[]", "1"])
+    await fails(
+      await canonical(edit("extension/package.json", () => value)),
+      /package\.json is not an object/,
+    );
   const xml = (from, to) =>
     canonical(edit("extension.vsixmanifest", (old) => old.replace(from, to)));
   await fails(await xml('Version="0.0.1"', 'Version="9"'), /manifest identity/);

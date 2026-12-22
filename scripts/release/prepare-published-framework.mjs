@@ -15,7 +15,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { builtinModules, createRequire } from "node:module";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import {
@@ -251,7 +251,13 @@ export function scaffoldTemplates(cli, dir, env, spawn = spawnSync) {
       encoding: "utf8",
       timeout: 600_000,
     });
-    if (expectRefusal && refusal(result, args[0])) {
+    if (expectRefusal && !refusal(result, args[0]))
+      // The starter must refuse: success would leave it without an entry,
+      // and the catalog comparison alone would not notice.
+      throw new Error(
+        `setu ${args.join(" ")} exited with ${result.status} instead of the starter's refusal: ${String(result.stderr).slice(-500)}`,
+      );
+    if (expectRefusal) {
       const target =
         args[0] === "new"
           ? args[1]
@@ -368,8 +374,17 @@ const exists = (path) =>
     () => false,
   );
 
-/** Reads the catalog sources out of the generated trees. */
-export async function collectGenerated(fixtures, templates) {
+/**
+ * Reads the catalog sources out of the generated trees. Every template
+ * project must render a development entry unless `refused` (from
+ * scaffoldTemplates) names it.
+ */
+export async function collectGenerated(fixtures, templates, refused = []) {
+  const excused = new Set(refused.map(({ target }) => target));
+  const require = (found, path) => {
+    if (!found && !excused.has(basename(path)))
+      throw new Error(`${path} rendered no development entry`);
+  };
   const deno = {
     standalone: [],
     member: [],
@@ -408,7 +423,7 @@ export async function collectGenerated(fixtures, templates) {
     }
     return true;
   };
-  const workspace = async (at, runtime) => {
+  const workspace = async (at, runtime, strict) => {
     if (runtime === "deno") {
       deno.runner.push(await read(join(at, "scripts/dev.ts")));
       deno.rootTask.push((await json(join(at, "deno.json"))).tasks?.dev);
@@ -418,7 +433,9 @@ export async function collectGenerated(fixtures, templates) {
     }
     for (const member of (await readdir(join(at, "apps"))).sort()) {
       const path = join(at, "apps", member);
-      if (!(await project(path, runtime, true)) && runtime === "node")
+      const found = await project(path, runtime, true);
+      if (strict) require(found, path);
+      if (!found && runtime === "node")
         node.siblingScripts.push(
           (await json(join(path, "package.json"))).scripts?.["start:dev"],
         );
@@ -427,12 +444,13 @@ export async function collectGenerated(fixtures, templates) {
   for (const name of (await readdir(templates)).sort()) {
     const at = join(templates, name);
     const runtime = name.startsWith("deno-") ? "deno" : "node";
-    if (name.endsWith("-ws")) await workspace(at, runtime);
-    else await project(at, runtime, false);
+    if (name.endsWith("-ws")) await workspace(at, runtime, true);
+    else require(await project(at, runtime, false), at);
   }
   for (const runtime of ["deno", "node"]) {
     await project(join(fixtures, `d04-${runtime}`), runtime, false);
-    await workspace(join(fixtures, `d04-${runtime}-ws`), runtime);
+    // The fixture workspaces keep an uninstrumented sibling on purpose.
+    await workspace(join(fixtures, `d04-${runtime}-ws`), runtime, false);
   }
   for (const [label, values] of [
     ...Object.entries(deno),
@@ -843,6 +861,7 @@ export async function main(root = process.cwd()) {
   const { generated, sources } = await collectGenerated(
     fixtures,
     join(fixtures, "templates"),
+    refusedTemplates,
   );
   const catalog = deriveCatalog(generated, release.commit, denoVariants());
   const local = await readJson(join(root, ".tmp/artifacts/recipes.json"));

@@ -46,10 +46,20 @@ const FORBIDDEN_REFERENCES = {
   "import.meta.resolve": "module resolution",
   "module.createRequire": "module resolution",
 };
+/**
+ * A loopback URL by its authority, not its prefix: `http://127.0.0.1:80@host/`
+ * names `host`. The port may be digits or template placeholders, and may be
+ * empty where the bundle concatenates it.
+ */
+function isLoopback(url) {
+  if (!url.startsWith("http://")) return false;
+  const authority = url.slice("http://".length).split(/[/?#]/, 1)[0];
+  return /^127\.0\.0\.1:(?:[0-9]+|\$\{[A-Za-z0-9_.]+\})*$/.test(authority);
+}
 /** Allowed absolute URLs per file. README and manifests are checked apart. */
 const URLS = {
   "extension/dist/extension.cjs": (url) =>
-    url.startsWith("http://127.0.0.1:") ||
+    isLoopback(url) ||
     /^https:\/\/github\.com\/setu-ts\/setu-ts\/blob\/[0-9a-f]{40}\/docs\/[a-z0-9-]+\.md$/.test(
       url,
     ) ||
@@ -92,6 +102,9 @@ const DOS_DATE = (1 << 5) | 1;
 const MODE = 0o100644;
 const MAX_ARCHIVE_BYTES = 16 * 1024 * 1024;
 const MAX_ENTRY_BYTES = 8 * 1024 * 1024;
+/** The canonical archive has nine entries and about 160 KiB of content. */
+const MAX_ENTRIES = 64;
+const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
@@ -104,9 +117,16 @@ function readRaw(buffer) {
       (error, zip) => {
         if (error) return reject(error);
         const records = [];
+        let total = 0;
+        const stop = (message) => {
+          zip.close();
+          reject(new Error(message));
+        };
         zip.on("error", reject);
         zip.on("end", () => resolveRecords(records));
         zip.on("entry", (entry) => {
+          if (records.length >= MAX_ENTRIES)
+            return stop(`more than ${MAX_ENTRIES} entries`);
           const record = {
             raw: entry.fileName,
             name: entry.fileName.toString("latin1"),
@@ -129,6 +149,11 @@ function readRaw(buffer) {
             (entry.compressionMethod !== 0 && entry.compressionMethod !== 8)
           )
             return zip.readEntry();
+          // Before inflating: the sizes are declared, and validateEntrySizes
+          // holds each entry to its declared size.
+          total += entry.uncompressedSize;
+          if (total > MAX_TOTAL_BYTES)
+            return stop(`more than ${MAX_TOTAL_BYTES} bytes of content`);
           zip.openReadStream(entry, (streamError, stream) => {
             if (streamError) return reject(streamError);
             const chunks = [];
@@ -165,24 +190,37 @@ export function nameProblem(raw) {
 /** Imports and forbidden global references, by parsing rather than text. */
 export async function analyzeBundle(file, text) {
   const imports = [];
-  await build({
-    stdin: { contents: text, loader: "js", sourcefile: file },
-    bundle: true,
-    write: false,
-    platform: "neutral",
-    logLevel: "silent",
-    plugins: [
-      {
-        name: "record-imports",
-        setup(context) {
-          context.onResolve({ filter: /.*/ }, (args) => {
-            imports.push(args.path);
-            return { path: args.path, external: true };
-          });
+  const references = [];
+  const dynamic = new Set([
+    "unsupported-dynamic-import",
+    "unsupported-require-call",
+  ]);
+  try {
+    await build({
+      stdin: { contents: text, loader: "js", sourcefile: file },
+      bundle: true,
+      write: false,
+      platform: "neutral",
+      logLevel: "silent",
+      // A load esbuild cannot resolve statically never reaches the resolver
+      // below, so it is an error rather than an unchecked runtime load.
+      logOverride: Object.fromEntries([...dynamic].map((id) => [id, "error"])),
+      plugins: [
+        {
+          name: "record-imports",
+          setup(context) {
+            context.onResolve({ filter: /.*/ }, (args) => {
+              imports.push(args.path);
+              return { path: args.path, external: true };
+            });
+          },
         },
-      },
-    ],
-  });
+      ],
+    });
+  } catch (error) {
+    if (!error.errors?.some((message) => dynamic.has(message.id))) throw error;
+    references.push("a module load esbuild cannot resolve statically");
+  }
   const markers = {};
   for (const [reference, label] of Object.entries(FORBIDDEN_REFERENCES))
     markers[reference] = `__SETU_AUDIT_${Object.keys(markers).length}__`;
@@ -191,9 +229,9 @@ export async function analyzeBundle(file, text) {
     define: markers,
     logLevel: "silent",
   });
-  const references = Object.entries(markers)
-    .filter(([, marker]) => code.includes(marker))
-    .map(([reference]) => `${FORBIDDEN_REFERENCES[reference]} (${reference})`);
+  for (const [reference, marker] of Object.entries(markers))
+    if (code.includes(marker))
+      references.push(`${FORBIDDEN_REFERENCES[reference]} (${reference})`);
   return { imports: [...new Set(imports)].sort(), references };
 }
 
@@ -211,6 +249,14 @@ function checkManifests(files, failures) {
     manifest = JSON.parse(files.get("extension/package.json") ?? "");
   } catch {
     failures.push("extension/package.json is not JSON");
+    return;
+  }
+  if (
+    typeof manifest !== "object" ||
+    manifest === null ||
+    Array.isArray(manifest)
+  ) {
+    failures.push("extension/package.json is not an object");
     return;
   }
   const expect = (label, actual, wanted) => {

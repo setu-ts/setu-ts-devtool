@@ -23,18 +23,32 @@ export const CONTEXTS = [
 export const CLEANUP = ["complete", "survivors-recorded", "not-applicable"];
 
 const string = (value) => typeof value === "string" && value !== "";
+/** A string matching `pattern`; RegExp.test alone would coerce ["x"] or null. */
+const matches = (pattern) => (value) =>
+  typeof value === "string" && pattern.test(value);
+const hex64 = matches(HEX64);
+/** A real UTC instant: the pattern, and the same text back from Date. */
+const instant = (value) => {
+  if (!matches(ISO)(value)) return false;
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return false;
+  const back = new Date(time).toISOString();
+  return value.length === 20
+    ? back === value.slice(0, 19) + ".000Z"
+    : back === value;
+};
 
 /** Field → predicate. Every field is required. */
 const FIELDS = {
   // Null only before a candidate exists: preparation-time refusal records.
-  candidateSha256: (v) => v === null || HEX64.test(v),
-  releaseSetSha256: (v) => HEX64.test(v),
-  sourceCommit: (v) => HEX40.test(v),
-  fixtureSha256: (v) => v === null || HEX64.test(v),
+  candidateSha256: (v) => v === null || hex64(v),
+  releaseSetSha256: hex64,
+  sourceCommit: matches(HEX40),
+  fixtureSha256: (v) => v === null || hex64(v),
   command: (v) => Array.isArray(v) && v.length > 0 && v.every(string),
   exitStatus: (v) => Number.isInteger(v),
-  startedAt: (v) => ISO.test(v),
-  endedAt: (v) => ISO.test(v),
+  startedAt: instant,
+  endedAt: instant,
   product: (v) => v === null || string(v),
   versions: (v) =>
     v !== null &&
@@ -49,7 +63,7 @@ const FIELDS = {
     !Array.isArray(v) &&
     Object.values(v).every((n) => typeof n === "number" && Number.isFinite(n)),
   cleanup: (v) => CLEANUP.includes(v),
-  logs: (v) => Array.isArray(v) && v.every((p) => RELATIVE.test(p)),
+  logs: (v) => Array.isArray(v) && v.every(matches(RELATIVE)),
   result: (v) => v === "pass" || v === "fail",
 };
 

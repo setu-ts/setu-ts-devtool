@@ -79,16 +79,15 @@ test("the load treats a stalled request as an error", async () => {
     server.listen(0, "127.0.0.1", resolveListen),
   );
   const { port } = server.address();
-  const realSetTimeout = globalThis.setTimeout;
   try {
-    // A request timeout of 10 s is too long for a unit test: destroy at once.
-    const result = await Promise.race([
-      load(port, { count: 1, concurrency: 1 }),
-      new Promise((resolveRace) =>
-        realSetTimeout(() => resolveRace("pending"), 200),
-      ),
-    ]);
-    assert.equal(result, "pending");
+    // A short request timeout: the stalled request must end as an error
+    // before the connection is closed below.
+    const result = await load(port, {
+      count: 1,
+      concurrency: 1,
+      requestTimeoutMs: 100,
+    });
+    assert.deepEqual(result.statuses, { error: 1 });
   } finally {
     server.closeAllConnections();
     await new Promise((resolveClose) => server.close(resolveClose));

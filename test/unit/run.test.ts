@@ -66,7 +66,17 @@ test("an activation long after the editor started is late", () => {
     true,
   );
   assert.equal(
-    editorRun(source({ self: 1000 + START_SECONDS * 100 })).late,
+    editorRun(source({ self: 1000 + START_SECONDS * 100, uptime: 0 })).late,
+    false,
+  );
+  // The delays add up: a host started 25 s after the editor that activates
+  // 25 s after its own start is 50 s into the run.
+  assert.equal(
+    editorRun(source({ self: 1000 + 25 * 100, uptime: 25 })).late,
+    true,
+  );
+  assert.equal(
+    editorRun(source({ self: 1000 + 15 * 100, uptime: 15 })).late,
     false,
   );
 });
