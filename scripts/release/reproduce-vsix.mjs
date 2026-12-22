@@ -11,7 +11,8 @@
 // flag that skips the canonical clean-tree check.
 import { spawnSync } from "node:child_process";
 import { mkdir, readdir, rm, readFile } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const REPLICAS = [".tmp/repro-a", ".tmp/repro-b"];
@@ -83,7 +84,9 @@ export async function listFiles(dir) {
 
 /**
  * One replica: verify the extraction against the manifest, then install,
- * prepare, build and package. `pkg` is the replica's own package-vsix module.
+ * prepare, build and package. The manifest check imports no third-party
+ * module; the replica's own package-vsix module is loaded only after its
+ * `npm ci`, and its archive libraries must resolve inside the replica.
  */
 export async function replicaBuild(
   dir,
@@ -92,10 +95,13 @@ export async function replicaBuild(
     frameworkCheckout,
     run = spawnSync,
     importModule = (path) => import(pathToFileURL(path).href),
+    resolveFrom = (from, name) => createRequire(from).resolve(name),
   },
 ) {
-  const pkg = await importModule(join(dir, "scripts/release/package-vsix.mjs"));
-  await pkg.verifySourceManifest(dir, manifest, listFiles);
+  const checker = await importModule(
+    join(dir, "scripts/release/source-manifest.mjs"),
+  );
+  await checker.verifySourceManifest(dir, manifest, listFiles);
   const env = replicaEnvironment(manifest.commitTime);
   const node = process.execPath;
   step(
@@ -104,6 +110,11 @@ export async function replicaBuild(
     { cwd: dir, env },
     run,
   );
+  const packager = join(dir, "scripts/release/package-vsix.mjs");
+  for (const name of ["yauzl", "yazl"])
+    if (!resolveFrom(packager, name).startsWith(resolve(dir) + sep))
+      throw new Error(`The replica's ${name} resolves outside the replica`);
+  const pkg = await importModule(packager);
   step(
     node,
     ["scripts/prepare-framework.mjs", frameworkCheckout],

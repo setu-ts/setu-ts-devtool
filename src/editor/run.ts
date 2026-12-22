@@ -54,8 +54,10 @@ export function startTicks(stat: string): number | undefined {
   // fields after it start at field 3.
   const end = stat.lastIndexOf(")");
   if (end < 0) return undefined;
-  const value = Number(stat.slice(end + 2).split(" ")[19]);
-  return Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+  const token = stat.slice(end + 2).split(" ")[19];
+  if (token === undefined || !/^[0-9]+$/.test(token)) return undefined;
+  const value = Number(token);
+  return Number.isSafeInteger(value) ? value : undefined;
 }
 
 export function editorRun(source = runSource): EditorRun {

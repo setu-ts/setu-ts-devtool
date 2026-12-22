@@ -254,7 +254,9 @@ export function threadGroups(text) {
   const pending = new Map();
   const execs = new Map();
   const pendingExec = new Map();
-  const group = (tid) => tgid.get(tid) ?? tid;
+  // Every map records the calling thread as it appears in the trace; groups
+  // are resolved through the creating threads after the whole trace is read,
+  // because a thread's own clone record can come after its first child's.
   for (const line of text.split("\n")) {
     // Which program each process ran (review R4): a successful execve,
     // possibly split into unfinished and resumed halves.
@@ -263,14 +265,14 @@ export function threadGroups(text) {
       const [, tidText, path, rest] = exec;
       const tid = Number(tidText);
       if (rest.includes("<unfinished ...>")) pendingExec.set(tid, path);
-      else if (/= 0\s*$/.test(rest)) execs.set(group(tid), path);
+      else if (/= 0\s*$/.test(rest)) execs.set(tid, path);
       continue;
     }
     const resumedExec = EXEC_RESUMED.exec(line);
     if (resumedExec) {
       const tid = Number(resumedExec[1]);
       if (/= 0\s*$/.test(resumedExec[2]) && pendingExec.has(tid))
-        execs.set(group(tid), pendingExec.get(tid));
+        execs.set(tid, pendingExec.get(tid));
       pendingExec.delete(tid);
       continue;
     }
@@ -293,10 +295,21 @@ export function threadGroups(text) {
     const child = Number(/= (\d+)\s*$/.exec(rest)?.[1] ?? NaN);
     if (!Number.isInteger(child) || child <= 0) continue;
     if (flags === "thread" && call !== "fork" && call !== "vfork")
-      tgid.set(child, group(tid));
-    else parent.set(child, group(tid));
+      tgid.set(child, tid);
+    else parent.set(child, tid);
   }
-  return { tgid, parent, execs };
+  const group = (tid) => {
+    let at = tid;
+    for (let hops = 0; tgid.has(at) && hops < 64; hops++) at = tgid.get(at);
+    return at;
+  };
+  const resolve = (map, value) =>
+    new Map([...map].map(([key, entry]) => [group(key), value(entry)]));
+  return {
+    tgid: new Map([...tgid.keys()].map((tid) => [tid, group(tid)])),
+    parent: new Map([...parent].map(([child, by]) => [child, group(by)])),
+    execs: resolve(execs, (path) => path),
+  };
 }
 
 const EXEC = /^(\d+) +execve\("([^"]+)"(.*)$/;

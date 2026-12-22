@@ -511,12 +511,23 @@ export async function crashFixture(name, deps) {
       }),
     )
   ).filter(Boolean);
-  const reopened = await deps.hostRun({
-    workspace: dir,
-    reuse: first.dirs,
-    drive: (session) => deps.driveReopen(session),
-  });
-  const cleanup = await deps.revalidatedCleanup(survivors, deps.fixturesRoot);
+  // Survivors are stopped even when reopening fails, so they cannot hold
+  // ports for later lanes; the reopening error is the one reported.
+  let reopened, cleanup;
+  try {
+    reopened = await deps.hostRun({
+      workspace: dir,
+      reuse: first.dirs,
+      drive: (session) => deps.driveReopen(session),
+    });
+  } finally {
+    try {
+      cleanup = await deps.revalidatedCleanup(survivors, deps.fixturesRoot);
+    } catch (error) {
+      if (reopened !== undefined) throw error;
+      console.error(`crash cleanup after a failed reopen: ${error.message}`);
+    }
+  }
   const end = {
     ports: await closedPorts(ports, deps.portClosed),
     processes: await deps.processesUnder(dir),
@@ -687,6 +698,10 @@ export function canary(create = createServer, attribute = null) {
   });
 }
 
+/** `value` as one POSIX shell word. */
+export const shellQuote = (value) =>
+  `'${String(value).replaceAll("'", "'\\''")}'`;
+
 /** A recorder standing in for xdg-open: it appends each URL it is given. */
 export async function linkRecorder(dir) {
   const bin = join(dir, "bin");
@@ -695,7 +710,7 @@ export async function linkRecorder(dir) {
   await mkdir(bin, { recursive: true });
   await writeFile(
     join(bin, "xdg-open"),
-    `#!/bin/sh\nprintf '%s\\n' "$@" >> '${log}'\n`,
+    `#!/bin/sh\nprintf '%s\\n' "$@" >> ${shellQuote(log)}\n`,
     { mode: 0o755 },
   );
   return {
@@ -757,15 +772,18 @@ export async function egressFixture(name, deps) {
   const appPort = fixture.workspace ? 43101 : await deps.freePort();
   const scratch = deps.scratch(`egress-${name}`);
   await mkdir(scratch, { recursive: true });
-  const proxy = await deps.canary();
-  const csp = await deps.canary();
-  const recorder = await deps.linkRecorder(
-    join(scratch, "..", `egress-${name}-recorder`),
-  );
   const trace = join(scratch, "..", `egress-${name}.trace`);
-  const proxyUrl = `http://127.0.0.1:${proxy.port}`;
   const snapshots = [];
+  // Each listener is closed by the finally below, including when a later
+  // acquisition fails.
+  let proxy, csp;
   try {
+    proxy = await deps.canary();
+    csp = await deps.canary();
+    const recorder = await deps.linkRecorder(
+      join(scratch, "..", `egress-${name}-recorder`),
+    );
+    const proxyUrl = `http://127.0.0.1:${proxy.port}`;
     const run = await deps.hostRun({
       workspace: dir,
       scratch,
@@ -897,8 +915,8 @@ export async function egressFixture(name, deps) {
       },
     };
   } finally {
-    await proxy.close();
-    await csp.close();
+    await proxy?.close();
+    await csp?.close();
   }
 }
 
@@ -1615,6 +1633,7 @@ async function main() {
       const normal = normalCleanup(outcomes, {
         editorKeepsRunning: host.PRODUCTS[product].keepsRunning === true,
       });
+      if (normal.result === "fail") failed = true;
       const evidence = host.hostEvidence({
         candidateSha256,
         provenance,

@@ -24,6 +24,7 @@ import {
   freePort,
   httpStatus,
   linkRecorder,
+  shellQuote,
   linkTrusted,
   measuredBounds,
   SECURITY_DOC,
@@ -373,6 +374,11 @@ test("the link recorder stands in for xdg-open; one allowlisted URL is required"
     assert.equal(checkOpened([url]), url);
     // A new recorder starts empty.
     assert.deepEqual(await (await linkRecorder(join(root, "r"))).read(), []);
+    // A path with an apostrophe stays one shell word.
+    const quoted = await linkRecorder(join(root, "it's"));
+    spawnSync(join(quoted.bin, "xdg-open"), ["https://example.test/x"]);
+    assert.deepEqual(await quoted.read(), ["https://example.test/x"]);
+    assert.equal(shellQuote("a'b"), `'a'\\''b'`);
     assert.equal(
       checkOpened([
         `https://github.com/setu-ts/setu-ts/blob/${"a".repeat(40)}/docs/diagnostics-protocol.md`,
@@ -587,6 +593,31 @@ test("the egress lane fails on product proxy use, webview escapes or a missing h
     );
   }));
 
+test("every canary acquired before a failure is closed", () =>
+  scratch(async (root) => {
+    const closed = [];
+    const deps = egressDeps(root, { trace: "" });
+    let made = 0;
+    deps.canary = async () => {
+      if (made === 1) throw new Error("no second canary");
+      const port = 7000 + made++;
+      return { port, hits: [], close: async () => closed.push(port) };
+    };
+    await assert.rejects(egressFixture("d04-deno", deps), /no second canary/);
+    assert.deepEqual(closed, [7000]);
+    made = 0;
+    closed.length = 0;
+    deps.canary = async () => {
+      const port = 7000 + made++;
+      return { port, hits: [], close: async () => closed.push(port) };
+    };
+    deps.linkRecorder = async () => {
+      throw new Error("no recorder");
+    };
+    await assert.rejects(egressFixture("d04-deno", deps), /no recorder/);
+    assert.deepEqual(closed, [7000, 7001]);
+  }));
+
 test("evidence lands under hosts/<product> or the named area", () =>
   scratch(async (root) => {
     const hosts = await writeEvidence(root, "code-oss", "restricted", { a: 1 });
@@ -680,6 +711,34 @@ test("the crash lane records survivors, reopens and cleans up revalidated groups
     deps.calls.cleanup[0].records.map(({ pid }) => pid),
     [2],
   );
+});
+
+test("crash survivors are cleaned up even when reopening fails", async () => {
+  const deps = crashDeps({ survivors: [2] });
+  deps.driveReopen = async () => {
+    throw new Error("reopen broke");
+  };
+  await assert.rejects(crashFixture("d04-node-ws", deps), /reopen broke/);
+  assert.deepEqual(
+    deps.calls.cleanup[0].records.map(({ pid }) => pid),
+    [2],
+  );
+  // A cleanup failure after a failed reopen does not hide the reopen error.
+  deps.revalidatedCleanup = async () => {
+    throw new Error("cleanup broke");
+  };
+  const logged = [];
+  const error = console.error;
+  console.error = (line) => logged.push(line);
+  try {
+    await assert.rejects(crashFixture("d04-node-ws", deps), /reopen broke/);
+  } finally {
+    console.error = error;
+  }
+  assert.match(logged.join(), /cleanup broke/);
+  // After a successful reopen, a cleanup failure is the lane's error.
+  deps.driveReopen = async () => ({ status: null });
+  await assert.rejects(crashFixture("d04-node-ws", deps), /cleanup broke/);
 });
 
 test("the crash lane fails without a host, with busy ports or with leftovers", async () => {

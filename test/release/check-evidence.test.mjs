@@ -142,7 +142,7 @@ test("a row passes only with valid, passing evidence for the candidate and relea
   // Review F1: the running editor must identify as the row's product.
   assert.deepEqual(
     rowStatus(row, forRow(row, { detail: {} }), context).problems,
-    ["the editor identified as null"],
+    ["the editor identified as null", "no editor build identity"],
   );
   assert.deepEqual(
     rowStatus(
@@ -156,6 +156,19 @@ test("a row passes only with valid, passing evidence for the candidate and relea
     rowStatus(row, forRow(row, { detail: {} }), context).buildKey,
     null,
   );
+  // A desktop record without a build identity cannot escape the
+  // distinct-build check.
+  for (const buildKey of [undefined, "", 7])
+    assert.deepEqual(
+      rowStatus(
+        row,
+        forRow(row, {
+          detail: { runtime: { appName: "Code - OSS", buildKey } },
+        }),
+        context,
+      ).problems,
+      ["no editor build identity"],
+    );
   // Rows without an editor ignore the runtime; pre-candidate rows may omit it.
   const web = requiredRows().find(({ id }) => id === "web refusal");
   assert.equal(rowStatus(web, forRow(web), context).status, "pass");
@@ -260,6 +273,20 @@ test("acceptance is releasable only when the package and every row pass", async 
     ]);
   } finally {
     await rm(shared, { recursive: true, force: true });
+  }
+  // Only a Boolean true proves reproducibility.
+  const stringly = await tree({
+    ...base,
+    "reproducibility.json": { identical: "false", a: { sha256: CANDIDATE } },
+  });
+  try {
+    const result = await acceptance(reader(stringly));
+    assert.equal(result.releasable, false);
+    assert.deepEqual(result.problems, [
+      "reproducibility is not proven for the candidate",
+    ]);
+  } finally {
+    await rm(stringly, { recursive: true, force: true });
   }
   // Review F2: the archive is hashed; a .sha256 naming it is not enough.
   const swapped = await tree({

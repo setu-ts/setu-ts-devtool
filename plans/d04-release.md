@@ -484,7 +484,7 @@ The README's install command is `code --install-extension
 setu-ts-devtool-0.0.1.vsix` (and the `code-oss` equivalent). Open VSX and the
 Marketplace come later, each separately authorized.
 
-The exact runner selectors are `[self-hosted,d04,linux,x64,vscode]`,
+The exact runner selectors are `[self-hosted,d04,linux,x64,cursor]`,
 `[self-hosted,d04,linux,x64,code-oss]`,
 `[self-hosted,d04,linux,x64,remote-ssh]`,
 `[self-hosted,d04,windows,x64,refusal]`, and
@@ -509,10 +509,10 @@ npm run audit:vsix -- .tmp/release/d04/setu-ts-devtool-0.0.1.vsix
 npm run test:reproducible-vsix
 SETU_TEST_EDITOR=/absolute/code-oss npm run test:host:vsix -- \
   --product code-oss --all-local-contexts
-SETU_TEST_EDITOR=/absolute/microsoft-code npm run test:host:vsix -- \
-  --product vscode --all-local-contexts
+SETU_TEST_EDITOR=/absolute/cursor npm run test:host:vsix -- \
+  --product cursor --all-local-contexts
 npm run test:egress -- --product code-oss
-npm run test:egress -- --product vscode
+npm run test:egress -- --product cursor
 npm run test:stress -- --product code-oss
 npm run test:crash -- --product code-oss
 npm run check:d04-evidence

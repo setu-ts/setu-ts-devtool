@@ -43,6 +43,9 @@ test("a process start time is field 22, after a command name that may hold space
   assert.equal(startTicks(stat("x")), undefined);
   assert.equal(startTicks(stat(-1)), undefined);
   assert.equal(startTicks("1 (short) S"), undefined);
+  // An empty field 22 is not a start time of 0.
+  assert.equal(startTicks(stat("")), undefined);
+  assert.equal(startTicks(stat("1.5")), undefined);
 });
 
 test("a run is the editor's main process: same boot, process and start time, same key", () => {

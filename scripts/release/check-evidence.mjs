@@ -138,6 +138,10 @@ export function rowStatus(row, record, { candidate, releaseSha256 }) {
       !record.versions?.editor
     )
       problems.push("incomplete editor versions");
+    // Every desktop record names its build, so the distinct-build check
+    // below cannot skip it.
+    if (typeof runtime?.buildKey !== "string" || runtime.buildKey === "")
+      problems.push("no editor build identity");
   }
   // A trust-off record must hold every phase the lane drives (review S3):
   // a record from an earlier harness lacks them.
@@ -184,7 +188,7 @@ export async function acceptance(read, { products = PRODUCTS } = {}) {
   if (audit?.result !== "pass" || audit?.sha256 !== candidate)
     problems.push("the package audit did not pass for the candidate");
   const reproduced = await read("reproducibility.json");
-  if (!reproduced?.identical || reproduced?.a?.sha256 !== candidate)
+  if (reproduced?.identical !== true || reproduced?.a?.sha256 !== candidate)
     problems.push("reproducibility is not proven for the candidate");
   const rows = [];
   for (const row of requiredRows(products))

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -159,6 +160,7 @@ test("a replica is verified, then installed, prepared, built and packaged", () =
         frameworkCheckout: "/framework",
         run,
         importModule: async () => fakePackage(calls),
+        resolveFrom: (_, name) => join(root, "node_modules", name, "index.js"),
       },
     );
     assert.deepEqual(calls, ["verify", "package:"]);
@@ -192,6 +194,61 @@ test("a replica is verified, then installed, prepared, built and packaged", () =
       /differs from the source manifest/,
     );
     assert.deepEqual(refused, []);
+    // Archive libraries from outside the replica (the canonical checkout's
+    // node_modules) are refused before packaging.
+    const outside = [];
+    await assert.rejects(
+      replicaBuild(
+        root,
+        { commitTime: 1, files: [] },
+        {
+          frameworkCheckout: "/f",
+          run: () => ({ status: 0, stdout: "" }),
+          importModule: async () => fakePackage(outside),
+          resolveFrom: (_, name) => `/elsewhere/node_modules/${name}/index.js`,
+        },
+      ),
+      /yauzl resolves outside the replica/,
+    );
+    assert.deepEqual(outside, ["verify"]);
+  }));
+
+test("by default the replica's own modules are imported and resolved", () =>
+  scratch(async (root) => {
+    const dir = join(root, "replica");
+    await mkdir(join(dir, "scripts/release"), { recursive: true });
+    await writeFile(
+      join(dir, "scripts/release/source-manifest.mjs"),
+      await readFile("scripts/release/source-manifest.mjs"),
+    );
+    // A stand-in packager; its archive libraries are the replica's.
+    await writeFile(
+      join(dir, "scripts/release/package-vsix.mjs"),
+      `export const CANONICAL = "out.vsix";
+export const sha256 = () => "s";
+export const packageVsix = async () => "h";
+export const readEntries = async () => new Map();
+`,
+    );
+    for (const name of ["yauzl", "yazl"]) {
+      await mkdir(join(dir, "node_modules", name), { recursive: true });
+      await writeFile(join(dir, "node_modules", name, "index.js"), "");
+    }
+    await writeFile(join(dir, "out.vsix"), "zip");
+    const manifest = { commitTime: 1, files: [] };
+    const files = await listFiles(dir);
+    for (const path of files)
+      manifest.files.push({
+        path,
+        sha256: createHash("sha256")
+          .update(await readFile(join(dir, path)))
+          .digest("hex"),
+      });
+    const result = await replicaBuild(dir, manifest, {
+      frameworkCheckout: "/f",
+      run: () => ({ status: 0, stdout: "" }),
+    });
+    assert.equal(result.sha256, "h");
   }));
 
 test("replicas compare entry by entry", () => {

@@ -524,9 +524,12 @@ test("measured actions alternate filters and selection inside the panel", async 
   };
   assert.deepEqual(await measuredAction(panel, 0), { kind: "filter", ms: 12 });
   assert.deepEqual(await measuredAction(panel, 2), { kind: "select", ms: 12 });
+  await measuredAction(panel, 3);
+  // An empty timeline answers only a term whose result may be empty.
   assert.deepEqual(seen, [
-    { select: false, term: "request/" },
-    { select: true, term: "" },
+    { select: false, term: "request/", withRows: true },
+    { select: true, term: "", withRows: true },
+    { select: false, term: "handler", withRows: false },
   ]);
 });
 

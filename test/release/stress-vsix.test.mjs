@@ -182,8 +182,16 @@ test("heap usage comes from the extension host's inspector", async () => {
 test("samplers keep values; means cover a window", async () => {
   let n = 0;
   const s = sampler(async () => (n++ % 2 ? null : n), 5);
-  await new Promise((resolveWait) => setTimeout(resolveWait, 40));
-  s.stop();
+  try {
+    // Wait for two kept samples, not a fixed delay; fail after 5 s.
+    const deadline = Date.now() + 5000;
+    while (s.values.length < 2) {
+      assert.ok(Date.now() < deadline, "the sampler kept fewer than 2 values");
+      await new Promise((resolveWait) => setTimeout(resolveWait, 5));
+    }
+  } finally {
+    s.stop();
+  }
   assert.ok(s.values.length >= 2);
   assert.ok(s.values.every(({ value }) => typeof value === "number"));
   const values = [

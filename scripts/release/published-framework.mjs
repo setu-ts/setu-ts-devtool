@@ -2,6 +2,8 @@
 // and provenance design"). Pure functions over parsed files; the orchestration
 // in prepare-published-framework.mjs supplies the files and the processes.
 import { createHash } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 
 export const PACKAGES = [
   "@setu-ts/common",
@@ -34,6 +36,26 @@ const REGISTRY = "https://registry.npmjs.org/";
 const SEMVER = /^\d+\.\d+\.\d+$/;
 
 export const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+
+/**
+ * A digest of an installed package directory: every file's relative path and
+ * content hash, sorted. Links are refused rather than followed.
+ */
+export async function packageTreeSha256(dir) {
+  const files = [];
+  const walk = async (at, prefix) => {
+    for (const entry of await readdir(at, { withFileTypes: true })) {
+      const path = join(at, entry.name);
+      const name = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) await walk(path, name);
+      else if (entry.isFile()) files.push([name, sha256(await readFile(path))]);
+      else throw new Error(`${path} is not a regular file`);
+    }
+  };
+  await walk(dir, "");
+  files.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return sha256(JSON.stringify(files));
+}
 
 /** Canonical JSON: object keys sorted at every depth. */
 export function canonicalJson(value) {

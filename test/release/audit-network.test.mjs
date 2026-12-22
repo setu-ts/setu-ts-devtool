@@ -181,6 +181,31 @@ test("roles come from the supervisor: its parent is the host, its tree the appli
   assert.deepEqual(rolesFrom(snapshot).supervisors, [20]);
 });
 
+test("a thread whose first child is traced before its own clone joins its creator's process", () => {
+  // The host thread 1's clone of thread 2 is interrupted; thread 2 creates
+  // thread 3 before the resumed half names it. Thread 3 is in no snapshot.
+  const groups = threadGroups(
+    [
+      "1 clone3({flags=CLONE_VM|CLONE_THREAD}, 88 <unfinished ...>",
+      "2 clone3({flags=CLONE_VM|CLONE_THREAD}, 88) = 3",
+      "1 <... clone3 resumed>) = 2",
+      "3 clone(child_stack=NULL, flags=SIGCHLD) = 4",
+      '4 execve("/usr/bin/deno", ["deno"], 0x0 /* 1 var */) = 0',
+    ].join("\n"),
+  );
+  assert.equal(groups.tgid.get(3), 1);
+  assert.equal(groups.parent.get(4), 1);
+  const roles = rolesFromTrace(groups, { extensionHost: 1, supervisors: [] });
+  assert.equal(roles.get(3), "extension-host");
+  assert.equal(roles.get(4), "extension-host");
+  const traffic = classify(
+    [{ tid: 3, family: "inet", address: "203.0.113.7", port: 443 }],
+    { roles, diagnosticsPort: 9 },
+  );
+  assert.equal(traffic.violations.length, 1);
+  assert.equal(traffic.violations[0].reason, "remote");
+});
+
 test("thread groups and parents come from the trace's spawn calls", () => {
   const groups = threadGroups(
     [

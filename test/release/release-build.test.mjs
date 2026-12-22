@@ -10,7 +10,10 @@ import {
   publishedFramework,
   releaseNotices,
 } from "../../scripts/release/release-build.mjs";
-import { releaseDigest } from "../../scripts/release/published-framework.mjs";
+import {
+  packageTreeSha256,
+  releaseDigest,
+} from "../../scripts/release/published-framework.mjs";
 import { release } from "./release-set.mjs";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
@@ -56,6 +59,13 @@ async function preparedRoot(change = async () => {}) {
   await mkdir(join(dir), { recursive: true });
   await mkdir(join(root, "scripts"), { recursive: true });
   await mkdir(join(root, "node_modules/jsonc-parser"), { recursive: true });
+  await mkdir(join(root, "node_modules/@setu-ts/common/dist"), {
+    recursive: true,
+  });
+  await writeFile(
+    join(root, "node_modules/@setu-ts/common/dist/index.js"),
+    "export {}",
+  );
   await writeFile(
     join(root, "scripts/framework-release.json"),
     JSON.stringify(release),
@@ -99,6 +109,9 @@ async function preparedRoot(change = async () => {}) {
     clientSha256: sha256(files["client.cjs"]),
     recipesSha256: sha256(files["recipes.json"]),
     licensesSha256: sha256(files["licenses.json"]),
+    commonSha256: await packageTreeSha256(
+      join(root, "node_modules/@setu-ts/common"),
+    ),
   };
   await writeFile(join(dir, "provenance.json"), JSON.stringify(provenance));
   await change(root, dir, provenance);
@@ -168,6 +181,15 @@ test("a local, stale, out-of-step or altered preparation is refused", async () =
     [
       async (_, dir) => writeFile(join(dir, "recipes.json"), "[]"),
       /recipes\.json does not match/,
+    ],
+    // The aliased helper is checked, not only the lock's metadata.
+    [
+      async (root) =>
+        writeFile(
+          join(root, "node_modules/@setu-ts/common/dist/index.js"),
+          "export const changed = 1",
+        ),
+      /installed @setu-ts\/common does not match/,
     ],
     [
       async (root) =>

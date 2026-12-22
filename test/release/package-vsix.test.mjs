@@ -350,6 +350,10 @@ test("packaging checks cleanliness and provenance before building", () =>
       packageVsix({ ...base, status: () => " M x\n" }),
       /not clean/,
     );
+    // By default the tree's own git status is read; outside a repository
+    // that fails before anything is built.
+    await assert.rejects(packageVsix(base));
+    assert.equal(built, 0);
     await writeFile(
       join(root, "local.json"),
       JSON.stringify({ kind: "local" }),

@@ -20,6 +20,7 @@ import {
   checkDenoLock,
   checkHelp,
   collectGenerated,
+  expectedTemplates,
   denoVariants,
   exec,
   freezeFixture,
@@ -32,8 +33,10 @@ import {
   refusalRecord,
   scaffoldFixtures,
   scaffoldTemplates,
+  verifiedCommon,
 } from "../../scripts/release/prepare-published-framework.mjs";
 import { release } from "./release-set.mjs";
+import { symlink } from "node:fs/promises";
 
 const require_mkdir = (path) => mkdirSync(path, { recursive: true });
 
@@ -455,6 +458,17 @@ async function generatedTrees(root) {
 }
 
 const REFUSED_MEMBERS = [{ target: "m-full-stack-default" }];
+/** The projects generatedTrees holds, as scaffoldTemplates would list them. */
+const EXPECTED = [
+  "deno-none-default",
+  "deno-rest-default",
+  "node-none-default",
+  "node-none-default-enabled",
+  "deno-ws/apps/m-none-default",
+  "deno-ws/apps/m-full-stack-default",
+  "node-ws/apps/m-none-default",
+  "node-ws/apps/m-full-stack-default",
+];
 
 test("generated sources are collected per runtime, members at the placeholder", () =>
   scratch(async (root) => {
@@ -463,6 +477,7 @@ test("generated sources are collected per runtime, members at the placeholder", 
       fixtures,
       templates,
       REFUSED_MEMBERS,
+      EXPECTED,
     );
     assert.deepEqual(
       [...new Set(generated.deno.tasks)],
@@ -487,25 +502,78 @@ test("generated sources are collected per runtime, members at the placeholder", 
       recursive: true,
     });
     await assert.rejects(
-      collectGenerated(fixtures, templates, REFUSED_MEMBERS),
+      collectGenerated(fixtures, templates, REFUSED_MEMBERS, EXPECTED),
       /rendered no siblingScripts/,
     );
     // A template that rendered no entry, and was not refused, is an error.
     await rm(join(templates, "deno-rest-default/main.dev.ts"));
     await assert.rejects(
-      collectGenerated(fixtures, templates, REFUSED_MEMBERS),
+      collectGenerated(fixtures, templates, REFUSED_MEMBERS, EXPECTED),
       /deno-rest-default rendered no development entry/,
     );
     await put(templates, { "deno-rest-default/main.dev.ts": ENTRY(49191) });
     await assert.rejects(
-      collectGenerated(fixtures, templates),
+      collectGenerated(fixtures, templates, [], EXPECTED),
       /m-full-stack-default rendered no development entry/,
     );
     await put(fixtures, { "d04-node/package.json": { scripts: {} } });
     await assert.rejects(
-      collectGenerated(fixtures, templates, REFUSED_MEMBERS),
+      collectGenerated(fixtures, templates, REFUSED_MEMBERS, EXPECTED),
       /rendered no/,
     );
+  }));
+
+test("a project the CLI never wrote is missing, unless it was refused", () =>
+  scratch(async (root) => {
+    const { fixtures, templates } = await generatedTrees(root);
+    // The d04-node fixture renders the same entry, so the catalog alone
+    // would not notice.
+    await rm(join(templates, "node-none-default"), { recursive: true });
+    await assert.rejects(
+      collectGenerated(fixtures, templates, REFUSED_MEMBERS, EXPECTED),
+      /node-none-default was not generated/,
+    );
+    await collectGenerated(
+      fixtures,
+      templates,
+      [...REFUSED_MEMBERS, { target: "node-none-default" }],
+      EXPECTED,
+    );
+    // The default list is every project scaffoldTemplates generates.
+    const all = expectedTemplates();
+    assert.equal(all.length, 54);
+    for (const path of [
+      "deno-full-stack-default",
+      "node-rest-class-based-enabled",
+      "node-ws/apps/m-microservice-functional",
+    ])
+      assert.ok(all.includes(path), path);
+  }));
+
+test("the installed helper must equal the copy installed from the verified lock", () =>
+  scratch(async (root) => {
+    const files = {
+      "node_modules/@setu-ts/common/package.json": "{}",
+      "node_modules/@setu-ts/common/dist/index.js": "export {}",
+    };
+    await put(root, files);
+    await put(
+      join(root, OUT, "cli"),
+      Object.fromEntries(Object.entries(files)),
+    );
+    assert.match(await verifiedCommon(root), /^[0-9a-f]{64}$/);
+    await put(root, {
+      "node_modules/@setu-ts/common/dist/index.js": "export const x = 1",
+    });
+    await assert.rejects(
+      verifiedCommon(root),
+      /differs from the verified release package/,
+    );
+    await symlink(
+      "/etc/hostname",
+      join(root, "node_modules/@setu-ts/common/dist/link.js"),
+    );
+    await assert.rejects(verifiedCommon(root), /is not a regular file/);
   }));
 
 test("Deno variants are the rendering and its deno fmt form", () => {

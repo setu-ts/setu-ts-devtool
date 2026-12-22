@@ -880,6 +880,13 @@ export const STRESS_PAGE_NODES = 100;
 export const STRESS_TERMS = ["request/", "middleware/", "", "handler"];
 
 /**
+ * Terms whose result always shows rows under streaming load: every request
+ * records a request event, and "" clears the filter. For these an empty
+ * timeline is not the answer (another term's result can be empty).
+ */
+export const STRESS_TERMS_WITH_ROWS = new Set(["request/", ""]);
+
+/**
  * One UI action measured inside the panel: from the input event to the
  * first re-render that shows its result, observed with a MutationObserver,
  * so the driver's own round trips are not counted. Every third action
@@ -889,8 +896,9 @@ export const STRESS_TERMS = ["request/", "middleware/", "", "handler"];
 export async function measuredAction(frame, index) {
   const select = index % 3 === 2;
   const term = STRESS_TERMS[index % STRESS_TERMS.length];
+  const withRows = STRESS_TERMS_WITH_ROWS.has(term);
   return frame.evaluate(
-    ({ select, term }) =>
+    ({ select, term, withRows }) =>
       new Promise((resolve) => {
         const timeline = () =>
           [...document.querySelectorAll("section")].find(
@@ -909,6 +917,7 @@ export async function measuredAction(frame, index) {
           if (select) {
             kind = "filter";
             wanted = "";
+            withRows = true;
           }
           const input = document.querySelector("input[type=search]");
           input.value = wanted;
@@ -920,7 +929,8 @@ export async function measuredAction(frame, index) {
         const done = () =>
           document.querySelector("h1") !== before &&
           (kind === "select" ||
-            rows().every((row) => row.textContent.includes(wanted)));
+            ((!withRows || rows().length > 0) &&
+              rows().every((row) => row.textContent.includes(wanted))));
         let observer;
         const finish = (ms) => {
           observer?.disconnect();
@@ -938,7 +948,7 @@ export async function measuredAction(frame, index) {
           characterData: true,
         });
       }),
-    { select, term },
+    { select, term, withRows },
   );
 }
 

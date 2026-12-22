@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import {
   checkLock,
   checkRelease,
+  packageTreeSha256,
   releaseDigest,
 } from "./published-framework.mjs";
 
@@ -79,6 +80,13 @@ export async function publishedFramework(at) {
   ])
     if (sha256(await readFile(join(dir, file))) !== provenance[key])
       throw new Error(`The prepared ${file} does not match its provenance`);
+  // The installed helper the alias names must be the one preparation matched
+  // to a clean install from the verified lock.
+  const common = join(root, "node_modules/@setu-ts/common");
+  if ((await packageTreeSha256(common)) !== provenance.commonSha256)
+    throw new Error(
+      "The installed @setu-ts/common does not match the prepared release",
+    );
   const licenses = await readJson(join(dir, "licenses.json"));
   return {
     alias: {

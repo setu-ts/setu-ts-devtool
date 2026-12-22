@@ -211,6 +211,22 @@ test("the web lane requires the workbench's refusal and no command or route", ()
 
 import { createServer } from "node:http";
 
+test("a failed browser launch still stops the server", () =>
+  scratch(async (root) => {
+    await mkdir(join(root, "fixture"), { recursive: true });
+    let stopped = 0;
+    const deps = laneDeps(root, fakePage());
+    deps.startServer = async () => ({
+      url: "http://localhost:9/",
+      stop: () => stopped++,
+    });
+    deps.launchBrowser = async () => {
+      throw new Error("no browser");
+    };
+    await assert.rejects(webLane(deps), /no browser/);
+    assert.equal(stopped, 1);
+  }));
+
 test("the default readiness check fetches the served page", async () => {
   const server = createServer((req, res) => res.end("ok"));
   await new Promise((resolveListen) =>

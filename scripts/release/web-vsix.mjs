@@ -111,8 +111,10 @@ export async function webLane(deps) {
     extensions,
     folder,
   });
-  const browser = await deps.launchBrowser();
+  // A failed browser launch still stops the server.
+  let browser;
   try {
+    browser = await deps.launchBrowser();
     const page = await browser.newPage();
     const product = [];
     const origins = new Set();
@@ -155,7 +157,7 @@ export async function webLane(deps) {
       origins: [...origins].sort(),
     };
   } finally {
-    await browser.close().catch(() => {});
+    await browser?.close().catch(() => {});
     server.stop();
   }
 }

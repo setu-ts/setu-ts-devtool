@@ -29,6 +29,7 @@ import {
   freezeDenoConfig,
   helpTemplates,
   inexactSpecifiers,
+  packageTreeSha256,
   reallocateMember,
   releaseDigest,
   rewriteSpecifiers,
@@ -115,6 +116,25 @@ export async function installCli(root, release, env, run = exec) {
     bin: join(target, "node_modules/@setu-ts/cli/dist/bin.js"),
     lockSha256: sha256(raw),
   };
+}
+
+/**
+ * The checkout's installed @setu-ts/common must equal the copy the CLI's
+ * `npm ci` installed from the verified lock; returns its digest, which the
+ * release build checks before aliasing it.
+ */
+export async function verifiedCommon(root) {
+  const installed = await packageTreeSha256(
+    join(root, "node_modules/@setu-ts/common"),
+  );
+  const verified = await packageTreeSha256(
+    join(root, OUT, "cli/node_modules/@setu-ts/common"),
+  );
+  if (installed !== verified)
+    throw new Error(
+      "The installed @setu-ts/common differs from the verified release package",
+    );
+  return installed;
 }
 
 /** The public helper, bundled from the installed npm package. */
@@ -379,9 +399,16 @@ const exists = (path) =>
  * project must render a development entry unless `refused` (from
  * scaffoldTemplates) names it.
  */
-export async function collectGenerated(fixtures, templates, refused = []) {
+export async function collectGenerated(
+  fixtures,
+  templates,
+  refused = [],
+  expected = expectedTemplates(),
+) {
   const excused = new Set(refused.map(({ target }) => target));
+  const checked = new Set();
   const require = (found, path) => {
+    checked.add(relative(templates, path));
     if (!found && !excused.has(basename(path)))
       throw new Error(`${path} rendered no development entry`);
   };
@@ -447,6 +474,10 @@ export async function collectGenerated(fixtures, templates, refused = []) {
     if (name.endsWith("-ws")) await workspace(at, runtime, true);
     else require(await project(at, runtime, false), at);
   }
+  // A project the CLI reported creating but never wrote is missing too.
+  for (const path of expected)
+    if (!checked.has(path) && !excused.has(basename(path)))
+      throw new Error(`${join(templates, path)} was not generated`);
   for (const runtime of ["deno", "node"]) {
     await project(join(fixtures, `d04-${runtime}`), runtime, false);
     // The fixture workspaces keep an uninstrumented sibling on purpose.
@@ -462,6 +493,19 @@ export async function collectGenerated(fixtures, templates, refused = []) {
     )
       throw new Error(`A scaffold rendered no ${label}`);
   return { generated: { deno, node }, sources };
+}
+
+/** Every project scaffoldTemplates generates, relative to its directory. */
+export function expectedTemplates() {
+  const paths = [];
+  for (const runtime of ["deno", "node"])
+    for (const { name } of scaffoldMatrix())
+      paths.push(
+        `${runtime}-${name}`,
+        `${runtime}-${name}-enabled`,
+        `${runtime}-ws/apps/m-${name}`,
+      );
+  return paths;
 }
 
 /** Where the overlay lands: each fixture's instrumented project. */
@@ -848,6 +892,7 @@ export async function main(root = process.cwd()) {
   await mkdir(join(root, OUT), { recursive: true });
   const cli = await installCli(root, release, env);
   const client = await buildClient(root, release);
+  const commonSha256 = await verifiedCommon(root);
   checkHelp(cli.bin, env);
   const fixtures = join(root, FIXTURES);
   await rm(fixtures, { recursive: true, force: true });
@@ -871,12 +916,6 @@ export async function main(root = process.cwd()) {
       `The published catalog differs from the source pin's: ${differences.join(", ")}`,
     );
   await writeJson(join(root, OUT, "recipes.json"), catalog);
-  const generatedFiles = [];
-  for (const path of sources)
-    generatedFiles.push({
-      path: relative(fixtures, path),
-      sha256: sha256(await readFile(path)),
-    });
   const overlay = await applyOverlay(root, fixtures);
   const frozen = [];
   for (const name of FIXTURE_NAMES) {
@@ -893,8 +932,18 @@ export async function main(root = process.cwd()) {
       )),
     });
   }
+  // Hashed once the fixtures are pinned and frozen, so the digest names the
+  // generated files as they are launched, not as first rendered.
+  const generatedFiles = [];
+  for (const path of sources)
+    generatedFiles.push({
+      path: relative(fixtures, path),
+      sha256: sha256(await readFile(path)),
+    });
   const proof = await proveLaunches(fixtures, await launchChecker(root));
-  const fixtureSha256 = sha256(JSON.stringify({ overlay, frozen }));
+  const fixtureSha256 = sha256(
+    JSON.stringify({ overlay, frozen, generated: generatedFiles }),
+  );
   const releaseSha256 = releaseDigest(release);
   const endedAt = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
   await mkdir(join(root, EVIDENCE, "refusal"), { recursive: true });
@@ -923,6 +972,7 @@ export async function main(root = process.cwd()) {
     deno: release.deno,
     cliLockSha256: cli.lockSha256,
     clientSha256: client.sha256,
+    commonSha256,
     recipesSha256: sha256(recipes),
     licensesSha256: sha256(await readFile(join(root, OUT, "licenses.json"))),
     generated: generatedFiles,
