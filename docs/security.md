@@ -54,7 +54,28 @@ inside every entry point that can read project data or start work. UI visibility
 is not authorization: commands may be invoked programmatically. No discovery or
 launch is triggered by gaining trust until the relevant user command is invoked.
 The platform exposes trust declarations and runtime checks; this design does not
-invent a separate trust store.
+invent a separate trust store. The trust check is meaningful only while the editor enforces
+Workspace Trust: with `security.workspace.trust.enabled` off (Cursor's default
+since 3.33) every folder counts as trusted, so every entry point also refuses
+unless that setting is exactly `true`, and turning it off stops the session.
+The editor applies a change to that setting only when it restarts, and no
+extension API reports the value it is enforcing. The extension therefore
+activates when the editor starts (`activationEvents: ["*"]`) and records, once
+per run of the editor, whether the setting was on. A run is the editor's main
+process: it outlives extension-host restarts and window reloads, and only a
+restart of the editor replaces it. The record lives in the extension's global
+state and holds a hash of the boot, main-process id and start time, the
+starting value, and whether the setting has changed since. Every entry point
+refuses when the setting has changed during the run or differs from the
+starting value (review R1, S1), and when the run started without the extension
+active: installed or enabled while the editor ran, or a folder trusted after
+the editor started, since the extension does not activate in Restricted Mode
+(review T1). Activation is part of the run's start only within 30 seconds of
+the editor's start; the refusal then asks for one restart. A change to the
+setting in the editor's first seconds, before the extension activates, is not
+detected (review T3). An editor started with `--disable-workspace-trust` disables trust
+without the setting; no extension API exposes that, so it is a documented
+limit.
 [Workspace Trust guidance](https://raw.githubusercontent.com/microsoft/vscode-docs/main/api/extension-guides/workspace-trust.md).
 
 Reject web, remote and virtual execution contexts even when a local extension
@@ -86,6 +107,24 @@ configuration could do the same for the nested `npm` (`workspace=<name>` in
 installation directory is still read and cannot be overridden from the
 environment; it belongs to the verified npm, outside every workspace root, and
 is trusted like the npm executable.
+
+Since framework `0.12.0`, generated scripts load the project's `.env`: Node
+sibling scripts through `--env-file-if-exists=.env`, and the Deno `dev` task of
+every template that writes a dotenv (`rest`, `microservice`, `class-based`)
+through `--env-file=.env`. Both runtimes apply a dotenv value only to
+a variable the environment leaves undefined, so the session ID and key the
+launch sets (and the blank values siblings receive) cannot be replaced; an
+exercise proves pairing with a `.env` that sets both. `NODE_OPTIONS` is
+different: the fixed npm environment leaves it undefined, so a `.env` could
+preload code into every sibling. The supervisor therefore defines
+`NODE_OPTIONS=""` for Node launches, while still refusing any `NODE_OPTIONS`
+the extension host sends; the hostile-configuration exercise writes such a
+`.env` in the root and every member and proves it does not run. This is
+hardening matched to the fixed `npm_config_node_options`, not a closed `.env`
+boundary: a sibling's `.env` can still set other variables (`NODE_PATH`, for
+example) for that sibling's own processes. That stays within the model:
+sibling sources are project code the launch confirmation authorizes, preflight
+does not verify them, and siblings receive blank credentials.
 
 Directories above the launch root are outside the project but still reach the
 Node chain. `npm run` searches `node_modules/.bin` of every directory up to `/`
@@ -265,7 +304,7 @@ pass cannot substitute for rows that require an actual editor or process tree.
 
 | ID  | Threat or failure                                   | Required evidence                                                                                                                                                                                                                                                                                                                                                                                                     | Owner                       |
 | --- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| S01 | Untrusted or unsupported context launches code      | Restricted Mode, direct command invocation, web/remote/virtual contexts and unsupported OS refuse without process/network activity                                                                                                                                                                                                                                                                                    | D01; D04 editor matrix      |
+| S01 | Untrusted or unsupported context launches code      | Workspace Trust off, Restricted Mode, direct command invocation, web/remote/virtual contexts and unsupported OS refuse without process/network activity                                                                                                                                                                                                                                                               | D01; D04 editor matrix      |
 | S02 | Crafted workspace escapes discovery bounds          | Malformed/duplicate-key/deep/oversized JSON and JSONC, path traversal, symlink escape, duplicate roots, invalid members and file changes during preflight fail without evaluation                                                                                                                                                                                                                                     | D01/D02                     |
 | S03 | Selection/refresh starts unexpected services        | No auto-launch; native launch identifies all workspace members and the one instrumented target; selection/refresh/invalid root spawn nothing                                                                                                                                                                                                                                                                          | D02                         |
 | S04 | Credentials leak or get reused                      | Real standalone and multi-member launches verify fresh values, exact encoding, sibling blanks and absence from arguments, IPC and extension persistence/output; on Node too, siblings in a Node workspace receive blank values (D06)                                                                                                                                                                                  | D02; D06                    |
@@ -281,7 +320,7 @@ pass cannot substitute for rows that require an actual editor or process tree.
 | S14 | Bounded arrays hide unbounded work/memory           | Flood events, snapshots, watchers, filters and unacknowledged frames; prove scheduler/queue/index limits, explicit loss counters and responsive editor                                                                                                                                                                                                                                                                | D01–D03; D04 stress         |
 | S15 | Clear/Stop/reload retains sensitive data            | Inspect host store, rendered DOM, pending frames and extension storage; Stop removes all capture, Clear does not rewind cursor, no panel/session restoration after reload                                                                                                                                                                                                                                             | D02/D03                     |
 | S16 | Crash creates misleading cleanup claims             | Force host termination; document surviving process behavior and TTL, verify no silent reconnect or persisted-PID kill, then clean test processes externally                                                                                                                                                                                                                                                           | D04                         |
-| S17 | Packaging changes trust assumptions                 | Install the VSIX in VS Code and Code OSS; verify bundled helper provenance, no workspace module resolution, no Deno globals in host, no unexpected egress, and package contents/dependency pins                                                                                                                                                                                                                       | D04                         |
+| S17 | Packaging changes trust assumptions                 | Install the VSIX in Code OSS and Cursor; verify bundled helper provenance, no workspace module resolution, no Deno globals in host, no unexpected egress, and package contents/dependency pins                                                                                                                                                                                                                        | D04                         |
 | S18 | Loss/partial data presented as complete             | Late/missing parents, null timings, truncation, ring gaps, collector drops, host evictions and page clipping have distinct visible treatment                                                                                                                                                                                                                                                                          | D03                         |
 
 ## Completion and changes to this model

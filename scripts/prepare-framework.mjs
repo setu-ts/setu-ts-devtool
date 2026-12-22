@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, readFile, writeFile, rm, symlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -47,7 +47,7 @@ await build({
 });
 await build({
   stdin: {
-    contents: `export { renderDevEntry } from './packages/cli/src/devtool/dev-entry.ts'; export { workspaceDevRunner } from './packages/cli/src/workspace/dev-runner.ts'; export { workspaceProfile } from './packages/cli/src/workspace/runtime-profile.ts'; export { devtoolTasks } from './packages/cli/src/templates/project-files.ts'; export { FUNCTIONAL_MODULE_MANIFEST } from './packages/cli/src/templates/module-seam.ts'; export { NODE_DEVTOOL_DEV_SCRIPT } from './packages/cli/src/devtool/npm-manifest.ts'; export { TEMPLATES } from './packages/cli/src/constants.ts';`,
+    contents: `export { renderDevEntry } from './packages/cli/src/devtool/dev-entry.ts'; export { workspaceDevRunner } from './packages/cli/src/workspace/dev-runner.ts'; export { workspaceProfile } from './packages/cli/src/workspace/runtime-profile.ts'; export { devtoolTasks } from './packages/cli/src/templates/project-files.ts'; export { NODE_DEVTOOL_DEV_SCRIPT } from './packages/cli/src/devtool/npm-manifest.ts'; export { TEMPLATES } from './packages/cli/src/constants.ts';`,
     resolveDir: root,
   },
   outfile: ".tmp/artifacts/generator.mjs",
@@ -145,7 +145,20 @@ cli(
   "--dir",
   ".",
 );
-cli("new", "ws", "--workspace", "--runtime", "node", "--yes", "--dir", ".");
+// An explicit base port: the CLI refuses one already bound on this machine,
+// and the port reaches only the manifest, never a catalog file.
+cli(
+  "new",
+  "ws",
+  "--workspace",
+  "--runtime",
+  "node",
+  "--port",
+  "43100",
+  "--yes",
+  "--dir",
+  ".",
+);
 cli(
   "generate",
   "app",
@@ -173,9 +186,29 @@ for (const template of ["none", ...generator.TEMPLATES]) {
     throw new Error(`Template ${template} rendered no start:dev script`);
   siblingScripts.add(script);
 }
+// `setu devtool enable` formats a Node entry with the project's own Prettier
+// settings, so its rendering differs from `setu new --devtool`'s (measured on
+// cli@0.12.0). Both are what a user's project can hold. A member enabled at
+// another port is compared at the placeholder, as entryMatches compares it.
+cli("new", "app-enabled", "--runtime", "node", "--yes", "--dir", ".");
+cli("devtool", "enable", "--devtool-port", "49191", "--dir", "app-enabled");
+cli("generate", "app", "plain", "--dir", "ws");
+cli("devtool", "enable", "plain", "--devtool-port", "49192", "--dir", "ws");
+const atPlaceholder = (entry) =>
+  entry.replace(/\n {2}port: \d+, \/\/ IPv4/, "\n  port: 49191, // IPv4");
 const node = {
-  standalone: [await text("app/main.dev.ts")],
-  member: [await text("ws/apps/api/main.dev.ts")],
+  standalone: [
+    ...new Set([
+      await text("app/main.dev.ts"),
+      await text("app-enabled/main.dev.ts"),
+    ]),
+  ],
+  member: [
+    ...new Set([
+      await text("ws/apps/api/main.dev.ts"),
+      atPlaceholder(await text("ws/apps/plain/main.dev.ts")),
+    ]),
+  ],
   runner: [await text("ws/scripts/dev.mjs")],
   rootScript: (await json("ws/package.json")).scripts?.dev,
   devScript: (await json("app/package.json")).scripts?.dev,
@@ -190,6 +223,56 @@ if (
   )
 )
   throw new Error("The pinned CLI's Node scaffold does not match its exports");
+// A Deno `dev` task depends on its template and style (the rest, microservice
+// and class-based templates write a dotenv and add --env-file), so it is read
+// from each scaffold too. `--style` applies only to rest and microservice. The
+// one refusal expected is the full-stack starter's, which cannot take the
+// devtool; any other failure stops preparation rather than shrink the catalog.
+// devtoolTasks(FUNCTIONAL_MODULE_MANIFEST) is no longer seeded: no 0.12.0
+// scaffold writes it (every dotenv template adds --env-file), and the
+// published preparation derives the catalog from scaffolds only.
+const denoTasks = new Set([generator.devtoolTasks().dev]);
+const styled = new Set(["rest", "microservice"]);
+for (const template of ["none", ...generator.TEMPLATES])
+  for (const style of styled.has(template)
+    ? [undefined, "functional", "class-based"]
+    : [undefined]) {
+    const name = `d-${template}-${style ?? "default"}`;
+    const run = spawnSync(
+      process.execPath,
+      [
+        `${cliRoot}/cli.mjs`,
+        "new",
+        name,
+        "--runtime",
+        "deno",
+        ...(template === "none" ? [] : ["--template", template]),
+        ...(style === undefined ? [] : ["--style", style]),
+        "--devtool",
+        "--devtool-port",
+        "49191",
+        "--yes",
+        "--dir",
+        ".",
+      ],
+      { cwd: scratch, encoding: "utf8", timeout: 120000 },
+    );
+    if (
+      template === "full-stack" &&
+      run.status === 2 &&
+      run.stderr.includes("The devtool therefore cannot be enabled")
+    )
+      continue;
+    if (run.status !== 0)
+      throw new Error(`Template ${template} (${style}) failed to scaffold`);
+    const config = await readFile(`${scratch}/${name}/deno.json`, "utf8").catch(
+      () => readFile(`${scratch}/${name}/deno.jsonc`, "utf8"),
+    );
+    const task = JSON.parse(config).tasks?.dev;
+    if (typeof task !== "string")
+      throw new Error(`Template ${template} (${style}) rendered no dev task`);
+    denoTasks.add(task);
+  }
 await rm(scratch, { recursive: true, force: true });
 // Node test fixtures run the prepared sources under tsx; their third-party
 // imports are installed once, at the versions the framework locks.
@@ -242,10 +325,7 @@ const recipes = {
   ),
   runner: variants(generator.workspaceDevRunner(profile).contents),
   rootTask: profile.runAll,
-  tasks: [
-    generator.devtoolTasks().dev,
-    generator.devtoolTasks(generator.FUNCTIONAL_MODULE_MANIFEST).dev,
-  ],
+  tasks: [...denoTasks].sort(),
   node,
 };
 await writeFile(
@@ -256,6 +336,7 @@ await writeFile(
   ".tmp/artifacts/provenance.json",
   JSON.stringify(
     {
+      kind: "local",
       commit: pin.commit,
       archiveSha256: sha256(archive),
       frameworkSha256: await preparedFrameworkSha256(root),

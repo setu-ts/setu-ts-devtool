@@ -10,35 +10,68 @@ import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { preparedFrameworkSha256 } from "./framework-integrity.mjs";
-const provenance = JSON.parse(
-  await readFile(".tmp/artifacts/provenance.json", "utf8"),
-);
+import { buildMode, publishedFramework } from "./release/release-build.mjs";
 const pin = JSON.parse(await readFile("scripts/framework-pin.json", "utf8"));
-if (provenance.commit !== pin.commit || provenance.deno !== pin.deno)
-  throw new Error("Prepare the pinned framework artifacts before building");
-if (
-  (await preparedFrameworkSha256(".tmp/framework")) !==
-  provenance.frameworkSha256
-)
-  throw new Error("Prepared framework integrity mismatch");
-for (const [file, key] of [
-  ["client.cjs", "clientSha256"],
-  ["recipes.json", "recipesSha256"],
-]) {
+// Exactly one framework mode, never implied: `local` builds from the source
+// pin's prepared checkout for D01–D06 regression; `published` builds the
+// release from the verified npm artifacts and nothing else.
+const mode = buildMode(process.argv.slice(2));
+const published = mode === "published";
+let alias, recipes, notices;
+if (published)
+  ({ alias, recipes, notices } = await publishedFramework(process.cwd()));
+else {
+  const provenance = JSON.parse(
+    await readFile(".tmp/artifacts/provenance.json", "utf8"),
+  );
+  if (provenance.kind !== "local")
+    throw new Error("The local build needs local framework provenance");
+  if (provenance.commit !== pin.commit || provenance.deno !== pin.deno)
+    throw new Error("Prepare the pinned framework artifacts before building");
   if (
-    createHash("sha256")
-      .update(await readFile(".tmp/artifacts/" + file))
-      .digest("hex") !== provenance[key]
+    (await preparedFrameworkSha256(".tmp/framework")) !==
+    provenance.frameworkSha256
   )
-    throw new Error("Framework artifact integrity mismatch");
+    throw new Error("Prepared framework integrity mismatch");
+  for (const [file, key] of [
+    ["client.cjs", "clientSha256"],
+    ["recipes.json", "recipesSha256"],
+  ]) {
+    if (
+      createHash("sha256")
+        .update(await readFile(".tmp/artifacts/" + file))
+        .digest("hex") !== provenance[key]
+    )
+      throw new Error("Framework artifact integrity mismatch");
+  }
+  alias = {
+    "@setu-ts/common": fileURLToPath(
+      new URL(
+        "../.tmp/framework/packages/common/src/index.ts",
+        import.meta.url,
+      ),
+    ),
+    "@setu-ts/diagnostics-plugin": fileURLToPath(
+      new URL("../.tmp/artifacts/client.cjs", import.meta.url),
+    ),
+  };
+  recipes = fileURLToPath(
+    new URL("../.tmp/artifacts/recipes.json", import.meta.url),
+  );
+  notices =
+    "Setu-TS (" +
+    pin.commit +
+    ")\n" +
+    (await readFile(".tmp/framework/LICENSE", "utf8")) +
+    "\njsonc-parser\n" +
+    (await readFile("node_modules/jsonc-parser/LICENSE.md", "utf8"));
 }
-const alias = {
-  "@setu-ts/common": fileURLToPath(
-    new URL("../.tmp/framework/packages/common/src/index.ts", import.meta.url),
-  ),
-  "@setu-ts/diagnostics-plugin": fileURLToPath(
-    new URL("../.tmp/artifacts/client.cjs", import.meta.url),
-  ),
+/** The catalog the mode selected, whatever path source imports it by. */
+const catalog = {
+  name: "catalog",
+  setup(context) {
+    context.onResolve({ filter: /recipes\.json$/ }, () => ({ path: recipes }));
+  },
 };
 const tests = process.argv.includes("--tests");
 const dev = process.argv.includes("--dev");
@@ -71,6 +104,7 @@ const extension = await build({
   format: "cjs",
   target: "node24",
   external: ["vscode"],
+  plugins: [catalog],
   define: { __DEV__: String(dev) },
   minify: !dev,
   sourcemap: dev,
@@ -122,17 +156,19 @@ if (process.argv.includes("--webview-tests")) {
     format: "cjs",
   });
 }
-await build({
-  entryPoints: ["test/host/index.ts"],
-  outfile: "out/host/index.cjs",
-  bundle: true,
-  alias,
-  platform: "node",
-  mainFields: ["module", "main"],
-  target: "node24",
-  format: "cjs",
-  external: ["vscode"],
-});
+// The development host harness is local-only; a release build writes dist.
+if (!published)
+  await build({
+    entryPoints: ["test/host/index.ts"],
+    outfile: "out/host/index.cjs",
+    bundle: true,
+    alias,
+    platform: "node",
+    mainFields: ["module", "main"],
+    target: "node24",
+    format: "cjs",
+    external: ["vscode"],
+  });
 
 if (!dev) {
   const bundle = await readFile("dist/extension.cjs", "utf8");
@@ -148,7 +184,9 @@ const supervisor = await build({
   platform: "node",
   format: "esm",
   target: "node24",
-  sourcemap: true,
+  // Integration coverage maps the spawned supervisor back to its source; a
+  // release ships no map.
+  sourcemap: !published,
 });
 for (const output of Object.values(supervisor.metafile.outputs))
   if (output.imports.some(({ path }) => !path.startsWith("node:")))
@@ -170,12 +208,4 @@ if (process.argv.includes("--integration"))
     alias,
   });
 
-await writeFile(
-  "dist/THIRD_PARTY_NOTICES.txt",
-  "Setu-TS (" +
-    pin.commit +
-    ")\n" +
-    (await readFile(".tmp/framework/LICENSE", "utf8")) +
-    "\njsonc-parser\n" +
-    (await readFile("node_modules/jsonc-parser/LICENSE.md", "utf8")),
-);
+await writeFile("dist/THIRD_PARTY_NOTICES.txt", notices);

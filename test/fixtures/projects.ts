@@ -57,7 +57,10 @@ export async function frameworkImports(): Promise<Record<string, string>> {
   }
   return imports;
 }
-export async function preparedProject(workspace = false): Promise<{
+export async function preparedProject(
+  workspace = false,
+  options: { envFile?: boolean } = {},
+): Promise<{
   root: string;
   port: number;
   appPort: number;
@@ -81,7 +84,12 @@ export async function createApp(_env, options = {}) {
 }
 // Fixture application port: ${applicationPort}
 `;
-  const task = recipes.tasks[1]!;
+  // The catalog's minimal task, or the dotenv-loading one the rest,
+  // microservice and class-based templates write, which needs a .env beside
+  // it. Since 0.12.0 every read-access task also loads a dotenv.
+  const task = recipes.tasks.find(
+    (t) => t.includes("--env-file") === (options.envFile ?? false),
+  )!;
   if (workspace) {
     await mkdir(join(root, "scripts"), { recursive: true });
     await writeFile(join(root, "scripts/dev.ts"), recipes.runner[0]!);
@@ -175,6 +183,8 @@ export async function preparedNodeProject(
     appPort = await freePort(),
     siblingPort = await freePort();
   const node = recipes.node;
+  // The pinned CLI's sibling `start:dev` for a main.ts member (tsx watch).
+  const watchScript = node.siblingScripts.find((s) => s.includes(" watch "))!;
   await cp(
     resolve(".tmp/node-fixture-deps/node_modules"),
     join(root, "node_modules"),
@@ -262,11 +272,13 @@ export async function createApp(_env, options = {}) {
           name,
           type: "module",
           scripts: {
-            "start:dev": "tsx watch main.ts",
+            "start:dev": watchScript,
             ...(name === "api" ? { dev: node.devScript } : {}),
           },
         }),
       );
+      // The sibling script preloads it, as every generated Node member has.
+      await writeFile(join(dir, "instrumentation.mjs"), "export {};\n");
       await writeFile(join(dir, "tsconfig.json"), tsconfig("../../"));
       await writeFile(join(dir, "setu.config.ts"), config(number));
       await writeFile(join(dir, "main.ts"), main(number));
@@ -279,7 +291,7 @@ export async function createApp(_env, options = {}) {
       JSON.stringify({
         name: "fixture",
         type: "module",
-        scripts: { dev: node.devScript, "start:dev": "tsx watch main.ts" },
+        scripts: { dev: node.devScript, "start:dev": watchScript },
         dependencies: { "@setu-ts/kernel": "0.0.0-fixture" },
       }),
     );

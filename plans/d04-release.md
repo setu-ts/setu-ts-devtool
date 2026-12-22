@@ -1,11 +1,12 @@
 # D04 — Free-preview release qualification
 
-Status: planned; rebased 2026-11-05 onto framework `0.12.0` and the merged D06
-(Node applications). It was first written 2026-09-28 against `0.7.0` on JSR and
-rebased 2026-10-29 onto `v0.10.0`. `0.12.0` is not released yet (expected
-2026-11-06): the facts below marked _develop_ were read at framework `develop`
-`703ef0c1` and are re-checked against the release tag before implementation
-starts. This is the single D04 implementation plan. It does not authorize
+Status: in progress. Rebased 2026-11-05 onto framework `0.12.0` and the merged
+D06 (Node applications); it was first written 2026-09-28 against `0.7.0` on JSR
+and rebased 2026-10-29 onto `v0.10.0`. Facts marked _develop_ were read at
+framework `develop` `703ef0c1` and re-checked on 2026-11-11 against the
+`v0.12.0` release commit `5b5d0d0f`: they hold. Step 2 below found two things
+the plan missed: workspace manifests are version 2, and the Deno `dev` task
+catalog must be read from each template's scaffold. This is the single D04 implementation plan. It does not authorize
 publication, a Marketplace listing, a framework change, a push, or a merge.
 
 ## Outcome and support claim
@@ -19,8 +20,8 @@ reload/deactivation cleanup; and no account, analytics, capture persistence,
 remote attachment, source inspection, application-output capture, or automatic
 launch/restart.
 
-The first support claim is **Linux x64 desktop VS Code 1.138.0 and Code OSS
-1.138.0, local `file:` workspaces, and Setu-TS 0.12.0 applications on Deno 2.9.6
+The first support claim is **Linux x64 desktop Code OSS 1.138.0 and Cursor
+3.33.38 (VS Code 1.147.0 base) in its editor window, with Workspace Trust on, local `file:` workspaces, and Setu-TS 0.12.0 applications on Deno 2.9.6
 or on Node 24 (from 24.22.1) with npm 11 under `tsx`**, standalone or as a
 workspace member. Bun projects, and a Setu-TS workspace nested inside another
 npm workspace, are refused. Browser, remote/SSH/WSL/container/Codespaces,
@@ -54,7 +55,8 @@ that reach the launch"). Since `v0.9.0` the framework publishes only to npm.
 | npm                           | `11.19.1`        | Bundled with that Node; runs the Node fixtures' `dev` script and installs their locks |
 | `tsx`                         | `4.23.15`        | Node fixtures' TypeScript runner, at the framework lock's version (_develop_)         |
 | Deno                          | `2.9.6`          | Inspected Deno application runtime                                                    |
-| VS Code / Code OSS            | `1.138.0`        | Independently identified installed-extension hosts                                    |
+| Code OSS                      | `1.138.0`        | Independently identified installed-extension host                                     |
+| Cursor                        | `3.33.38`        | Independently identified installed-extension host (VS Code `1.147.0` base)            |
 
 `scripts/framework-release.json` commits exactly those package names, versions,
 the source commit and the Node, npm, tsx and Deno versions. `package-lock.json`
@@ -90,7 +92,7 @@ code). Re-checked against the `v0.12.0` tag before implementation.
 
 | Change (M131a)                                                                                                                                                   | Measured effect                                                                                                                                                                                                                                                   | D04 consequence                                                                                                                                                                                                                                                                                         |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Deno `dev` task gains `--env-file=.env` for templates that write a dotenv (class-based style, full-stack)                                                        | Deno loads only variables the environment does not already define: the launch's session ID and key win, and so do the blank values siblings receive                                                                                                               | Catalog regenerated; no credential exposure. An exercise launches a fixture whose `.env` sets both session variables and proves pairing still succeeds                                                                                                                                                  |
+| Deno `dev` task gains `--env-file=.env` for templates that write a dotenv (rest, microservice, class-based)                                                      | Deno loads only variables the environment does not already define: the launch's session ID and key win, and so do the blank values siblings receive                                                                                                               | Catalog regenerated; no credential exposure. An exercise launches a fixture whose `.env` sets both session variables and proves pairing still succeeds                                                                                                                                                  |
 | Node `start`, `start:dev`, `start:debug` gain `--import ./instrumentation.mjs` and `--env-file-if-exists=.env`; the devtool `dev` script stays `tsx main.dev.ts` | Same precedence for the session variables. But D06's fixed `npm_config_node_options=" "` leaves `NODE_OPTIONS` undefined in the script environment, so a `.env` `NODE_OPTIONS=--require …` preloads code into every sibling member (siblings hold no credentials) | The Node launch environment adds `NODE_OPTIONS=""` to D06's fixed npm settings, which all stay (including `npm_config_userconfig`, `npm_config_globalconfig` and `npm_config_logs_max`, with their assertions); `.env` cannot replace it and a project `.npmrc` `node-options` still cannot override it |
 | `instrumentation.mjs` written into every Node project and member                                                                                                 | Project code, loaded by sibling scripts only; it registers an OpenTelemetry hook when the package is installed                                                                                                                                                    | Authorized by the launch confirmation like any project file; no preflight change                                                                                                                                                                                                                        |
 | `hono` 4.13.14 → 4.13.16 in the framework lock (_develop_)                                                                                                       | None for the devtool                                                                                                                                                                                                                                              | `prepare-framework.mjs` reads it from the lock; Node fixtures follow                                                                                                                                                                                                                                    |
@@ -108,13 +110,13 @@ for the pin-move commit (`AGENTS.md`: credentials and process ownership).
 | Can start now                          | Deterministic staging/ZIP canonicalization, archive auditor, release-script unit tests, installed-host orchestration, fixture overlay, acceptance-ledger format, local D01–D03 regression lane |
 | Blocked on the `v0.12.0` release       | The pin move and catalog regeneration, published preparation, release build, reproducibility proof, exact VSIX digest, installed launch/pairing and S17 helper-provenance evidence             |
 | Available locally after implementation | Linux Code OSS installed trusted/restricted/virtual workflow, Linux crash/stress/egress exercises                                                                                              |
-| Needs another installed product        | Microsoft VS Code Linux matrix; `/usr/bin/code` and `/usr/bin/code-oss` currently identify the same Code OSS build and count once                                                              |
+| Needs another installed product        | Cursor Linux matrix (installed 2026-12-03); a product reporting the Code OSS build counts once                                                                                                 |
 | Optional, when an environment exists   | Real Remote-SSH window; Windows and macOS installed refusal runs (not release gates; see the refusal matrix)                                                                                   |
 | Remains blocked after Linux release    | Windows/macOS support, Marketplace publication, crash-proof cleanup, remote/browser/virtual support, and Bun applications                                                                      |
 
 Missing published or environment evidence is a failed/open gate, never a skip.
 D04 cannot declare the Linux preview releasable while a required refusal,
-published-provenance, VS Code, or Code OSS row is open.
+published-provenance, Code OSS or Cursor row is open.
 
 ## Build and provenance design
 
@@ -236,16 +238,25 @@ and rebuilds `dist`, copies the allowlist into a fresh staging root, and invokes
 
 ```text
 [Content_Types].xml
-_rels/.rels
 extension.vsixmanifest
-extension/package.json
-extension/README.md
 extension/dist/THIRD_PARTY_NOTICES.txt
 extension/dist/extension.cjs
 extension/dist/supervisor.mjs
 extension/dist/webview/main.js
 extension/dist/webview/style.css
+extension/package.json
+extension/readme.md
 ```
+
+Measured with `@vscode/vsce@4.0.0` on 2026-11-12: it writes no `_rels/.rels`
+and stores the README as `extension/readme.md`, so the list above replaces the
+earlier one that named both. The staged `package.json` keeps only manifest keys
+(no `scripts`, `devDependencies`, `dependencies`, `c8` or `private`), and the
+source manifest gains a `repository` field because VSCE refuses to package a
+README with relative links without one. VSCE runs with `--skip-license`: the
+archive carries no separate licence file, and the manifest names MIT. yazl 2.5.1
+has no level option; it uses zlib's default, which is level 6. Both the
+canonicalizer and the auditor verify every entry's CRC-32, which yauzl does not.
 
 The auditor rejects duplicate, directory, absolute, backslash, traversal,
 symlink and unexpected entries; missing entries; executable mode; source maps;
@@ -336,7 +347,7 @@ proved by the existing context-gate unit tests (`env.remoteName` and
 exercised installed" until a real run exists, and the README says so. A real
 run, when a machine or runner is available, replaces that wording.
 
-Absence of the real web, restricted, virtual, VS Code or Code OSS result
+Absence of the real web, restricted, virtual, Code OSS or Cursor result
 blocks D04 release qualification. Unit context doubles remain regression tests,
 not substitutes.
 
@@ -381,11 +392,23 @@ sample renderer animation-frame delay through CDP. The exact unit gates must
 first prove the 4,096-event/4-MiB capture, 256-KiB frame, one-outstanding plus
 one-replacement frame, and single-helper-request limits. After a 30-second
 installed idle settle, acceptance additionally requires UI action latency p95
-at or below 500 ms and maximum below 2 seconds, settled extension-host RSS no
+at or below 750 ms and maximum below 2 seconds, settled extension-host RSS no
 more than 192 MiB above baseline, settled heap no more than 96 MiB above
 baseline, every capture-quality indicator visible, and no stale record after
 Clear/Stop/reload. Re-run once after an environmental outlier; a second breach
 blocks release and both measurements remain in evidence.
+
+**Latency bound (maintainer decision, 2026-11-16).** The bound was 500 ms,
+which equals the panel's deliberate frame interval (`FRAME_INTERVAL_MS`, one
+frame per 500 ms, D03). Under a streaming capture every action waits for the
+next frame slot, so measured latency was 490–503 ms and the bound passed or
+failed by render jitter. It is now the interval plus 250 ms for render and IPC.
+Latency is measured inside the panel, from the input event to the first
+re-render that shows the result, so the driver's own round trips are not
+counted. The 50,000 requests are paced at 400 per second, so the events reach
+the host (and its eviction indicator) instead of overflowing the framework's
+own buffer within one second; the plan names a count and concurrency, not a
+rate.
 
 For S16, terminate the recorded extension-host process during a live installed
 workspace run, reopen with the same profile, and verify no recovered credentials,
@@ -449,7 +472,7 @@ coverage, normal coverage, release build, two-extraction reproducibility and
 archive audit. It fails while the pin, `framework-release.json` or a lock is out
 of step with `0.12.0`; it is never conditionally skipped. The separately triggered
 `release-qualification.yml` uses pinned actions and named self-hosted labels for
-Linux VS Code and Linux Code OSS; the optional Remote-SSH, Windows and macOS
+Linux Code OSS and Linux Cursor; the optional Remote-SSH, Windows and macOS
 jobs exist but do not gate. Until such runners exist, the required rows are run
 locally with the same commands and the evidence is recorded identically. Raw
 `.tmp` evidence is uploaded only after sanitization.
@@ -461,7 +484,7 @@ The README's install command is `code --install-extension
 setu-ts-devtool-0.0.1.vsix` (and the `code-oss` equivalent). Open VSX and the
 Marketplace come later, each separately authorized.
 
-The exact runner selectors are `[self-hosted,d04,linux,x64,vscode]`,
+The exact runner selectors are `[self-hosted,d04,linux,x64,cursor]`,
 `[self-hosted,d04,linux,x64,code-oss]`,
 `[self-hosted,d04,linux,x64,remote-ssh]`,
 `[self-hosted,d04,windows,x64,refusal]`, and
@@ -486,12 +509,12 @@ npm run audit:vsix -- .tmp/release/d04/setu-ts-devtool-0.0.1.vsix
 npm run test:reproducible-vsix
 SETU_TEST_EDITOR=/absolute/code-oss npm run test:host:vsix -- \
   --product code-oss --all-local-contexts
-SETU_TEST_EDITOR=/absolute/microsoft-code npm run test:host:vsix -- \
-  --product vscode --all-local-contexts
-npm run test:egress -- --product code-oss
-npm run test:egress -- --product vscode
-npm run test:stress -- --product code-oss
-npm run test:crash -- --product code-oss
+SETU_TEST_EDITOR=/absolute/cursor npm run test:host:vsix -- \
+  --product cursor --all-local-contexts
+SETU_TEST_EDITOR=/absolute/code-oss npm run test:egress -- --product code-oss
+SETU_TEST_EDITOR=/absolute/cursor npm run test:egress -- --product cursor
+SETU_TEST_EDITOR=/absolute/code-oss npm run test:stress -- --product code-oss
+SETU_TEST_EDITOR=/absolute/code-oss npm run test:crash -- --product code-oss
 npm run check:d04-evidence
 ```
 
@@ -566,28 +589,206 @@ a separate, explicitly authorized action.
 
 1. Commit this corrected plan. Implement importable deterministic package,
    audit, evidence-schema and unit-test infrastructure; keep product behavior
-   unchanged. This can start before `0.12.0` is released.
+   unchanged. This can start before `0.12.0` is released. Implemented
+   2026-11-12: `scripts/release/package-vsix.mjs`, `audit-vsix.mjs` and
+   `evidence.mjs`, with `npm run test:release-unit` at 90% per file. The
+   auditor parses bundles with esbuild, so recipe text that names `Deno` is not
+   mistaken for a reference. `scripts/build.mjs` refuses `--framework=published`
+   until step 3, and packaging refuses anything but published provenance. Run on
+   today's local build, the audit fails only on what later steps remove: the
+   supervisor's source map and the checkout-commit notices (step 3) and the
+   development README (step 7).
 2. When `v0.12.0` is tagged: re-check this plan's _develop_ facts and the CLI
    flags against it, move the pin, regenerate the catalog, define
    `NODE_OPTIONS=""` for Node launches beside the existing npm settings, add the
    `.env` exercises, rerun the
-   D02–D06 suites and obtain an independent review of that commit.
+   D02–D06 suites and obtain an independent review of that commit. Implemented
+   2026-11-11 except the review. The supervisor sets `NODE_OPTIONS` (the host
+   still may not send one); discovery accepts workspace manifest version 2; the
+   preparation step reads each template's Deno `dev` task from the pinned CLI's
+   scaffold, as it already read Node sibling scripts (`--style` applies only to
+   `rest` and `microservice`, so other combinations are refused and skipped).
+   Projects from the published `cli@0.12.0` (Node standalone, Node workspace,
+   Deno class-based with `.env`, Deno workspace) launch, pair, renew and stop.
 3. Implement explicit local/published build modes and public-CLI fixture
-   generation for both runtimes against `0.12.0`.
+   generation for both runtimes against `0.12.0`. Implemented 2026-11-15:
+   `scripts/framework-release.json`, `scripts/release/cli/` (its lock resolves
+   `prettier` 3.10.1; the generated files are unchanged by it),
+   `prepare-published-framework.mjs`, `published-framework.mjs` and
+   `release-build.mjs`; `scripts/build.mjs` takes exactly one
+   `--framework=local|published`, and the release build ships no supervisor map
+   and names each bundled package by version, registry URL and integrity. The
+   catalog sweep found that `setu devtool enable` writes a second Node entry
+   rendering (fixed in both preparations; see the compatibility register) and
+   that the source-pin seed `devtoolTasks(FUNCTIONAL_MODULE_MANIFEST)` is
+   unreachable (dropped). Each refusal copy is first accepted, then refused.
+   The local preparation stays in `.tmp/artifacts` (now `kind: "local"`) rather
+   than moving to `.tmp/framework-local`. Three items move to step 4, where the
+   launch harness exists: the fixture overlay, restoring Node fixtures with
+   `npm ci` before each launch, and the stale-lock launch test. The
+   `release-static` CI job moves to step 5, because the audit must fail until the
+   step-7 README.
 4. Implement installed UI driving, refusal contexts, trace classification,
    stress and crash harnesses. First prove their failure branches with synthetic
-   evidence, then run real products/environments.
+   evidence, then run real products/environments. Implemented 2026-11-16 for
+   Code OSS 1.138.0: `host-vsix.mjs`, `drive-editor.mjs`, `host-lanes.mjs`,
+   `audit-network.mjs`, `stress-vsix.mjs` and `web-vsix.mjs`, each unit-tested
+   with synthetic evidence (fake `/proc`, traces, workbench and browser) before
+   the real runs. Lanes: trusted (all four fixtures), restricted and virtual
+   (each with file-access tracing), egress (both standalone fixtures), crash
+   (both workspace fixtures), stress (Deno standalone) and web. Evidence lands
+   at `hosts/<product>/<lane>.json`, `hosts/web/web.json`,
+   `network/<product>-trusted-<fixture>.json`, `process/<product>-normal.json`,
+   `process/<product>-crash-<fixture>.json` and `stress/<product>.json`.
+   Microsoft VS Code is not installed here, so its row stays open. Measured
+   deviations:
+   - VS Code refuses modal dialogs in a window that runs extension tests, so no
+     test runner is loaded at all: the editor gets neither
+     `--extensionDevelopmentPath` nor `--extensionTestsPath`, and the runner's
+     observations (identity, state) come from outside, through the UI,
+     `product.json`, `/proc` and the editor's own binaries. Only the virtual
+     lane loads a development extension: a read-only in-memory filesystem
+     provider, because a virtual workspace needs one.
+   - A reloaded test-free window keeps nothing the harness can observe from
+     inside, so the reload step is a window close (deactivation) followed by a
+     second editor session on the same profile and extensions directory.
+     That session must restore no session, capture or panel, then relaunches
+     explicitly and stops from the panel.
+   - The editor applies the machine's trusted-folder list even to a fresh
+     profile (this machine trusts `~/Projects/`), so the restricted lane opens
+     a temporary copy outside it, and passes only when Restricted Mode is shown.
+   - VS Code's CLI starts Electron in a new session with a filtered environment
+     and Chromium rewrites process titles, so editor processes are owned by
+     their profile path, and the Electron main by being the parent of one.
+   - Egress: the proxy canary fails a run only for a connection the trace
+     attributes to the extension host or the application. The editor
+     platform's own proxy use (Electron fetching a spell-check dictionary from
+     `redirector.gvt1.com`) is recorded, not failed. The webview canary fails
+     for any process. Name resolution here goes through the local
+     systemd-resolved socket, which counts as DNS for the extension host.
+   - Refusal file tracing: the product must not activate (the profile's
+     `exthost.log` records every activation), and in the bracketed
+     invocations no process may touch a Setu-TS file (manifests, entries,
+     Deno configs and locks, `.npmrc`, Bun locks). The extension host also
+     runs built-in extensions, and the npm extension probes `package.json`, so
+     other workspace access is tallied as editor activity rather than failed;
+     a first rule that failed any extension-host workspace access was flaky
+     for that reason. In a trusted window one Refresh activates the product
+     and produces six violations, so the gate is not a no-op.
+   - Crash: killing the extension host mid-session ends the application on
+     both runtimes (the supervisor exits with its parent), so no application
+     process survives; the restarted extension host restores nothing. The
+     revalidated external cleanup is proven on synthetic records.
+   - Web: `@vscode/test-web` serves the VSIX extraction at the Code OSS commit
+     with `--esm` on `localhost` (its web endpoints are `*.localhost`
+     subdomains, which an IP host cannot have). The workbench itself logs
+     that it "Cannot add 'Setu-TS Devtool' because this extension is not a web
+     extension"; Chromium comes from Playwright's own installer into `.tmp`.
+   - Labels are not approved by the generated entry, so the panel shows ids,
+     not route paths: the hostile paths never reach it, which is the inert
+     outcome S12 requires.
 5. Run normal and release coverage/build/audit/reproducibility jobs. Inspect the
    per-file tables, package entries, locks, hashes and forbidden-content scan.
+   Done 2026-11-16: `npm run test:reproducible-vsix` (`reproduce-vsix.mjs`)
+   built `77987e90cf94e06e883ec822b3feb5334b9a0a4b50e4d6ceae77ffcf7cd11ece`
+   from two `git archive` extractions of `49e0c47` (131 files, verified
+   against the clean tree's manifest), identical in every one of the nine
+   entries and equal to the canonical package; the `release-static` CI job runs
+   the same sequence. Both locks resolve every package (384 and 35) from
+   `registry.npmjs.org` with integrity. Release and normal coverage are at or
+   above 90% per file. The audit passes except for the development README
+   (`.tmp/` and `setuDevtool.sample`), which step 7 replaces; until then the
+   `release-static` job fails at its last step, as intended. Finding: a
+   Deno fixture whose frozen `deno.lock` has an altered integrity value still
+   starts, because Deno reuses its cached package and checks integrity only on
+   download; a frozen lock refuses dependency changes, not altered entries. What
+   refuses a changed lock on both runtimes is `restoreFixture`'s comparison
+   with the lock hash in published provenance, before any launch.
 6. Run every required editor/context row, write `docs/d04-validation.md`, and
    obtain an independent security review of the exact candidate VSIX SHA-256.
    The reviewer re-runs the audit and one installed workflow and validates the
-   full S01–S18 ledger.
+   full S01–S18 ledger. First pass 2026-11-16: the review approved candidate
+   `2a4d9b6f` with findings F1–F11 for Code - OSS only. The maintainer chose
+   to fix F9 in a new candidate and to gate the stress lane on every quality
+   indicator, with collector drops as the one exception. Second pass
+   2026-12-03: the findings are fixed (`5857912`, `bc8c2f3`), the new
+   candidate `21bbdbbf` audits clean and reproduces, and every Code - OSS lane
+   passes against it; the author's resolution is in the review record. Running
+   the fixes on the real editor exposed three wrong assumptions, each now
+   corrected: no status item before a session's first state change, the
+   editor's JSON language server in the workspace, and the untraced CLI
+   install's own proxy connection. Remaining: the renewed review and the
+   Microsoft VS Code rows. Then, 2026-12-05, the maintainer replaced Microsoft
+   VS Code with Cursor as the second product ("only Code OSS and Grok Build";
+   Grok Build is Cursor's own AI front end, and the installed `cursor-bin`
+   3.32.24 is the editor). The README changes, so the candidate changes.
+   Cursor needed its own launch options and harness facts: `--classic` (a
+   relaunched profile can open the Agents window), `--skip-onboarding` (the
+   Grok Build sign-in screen covers the editor window otherwise; no account is
+   used); its renderers keep the zygote's command line, so the runtime is
+   identified from the main process's entry script; its panel DOM is replaced
+   continuously, so panel clicks dispatch the event; its fuzzy palette lists
+   other commands, so the project list is read only under the Select quick
+   pick's placeholder; and it starts login shells and language servers in the
+   workspace, recorded as editor tooling. The Agents (Grok Build) window is not
+   qualified. Its restricted window raises Cursor's own trust prompt (declined
+   by exact text), its product trusts `github.com` (no link dialog, derived
+   from the running editor), and it stays up after its last window (recorded,
+   not failed). Candidate `7490640f` audits clean, reproduces at `fecd07f`,
+   and every Code - OSS and Cursor row passes: 24 pass, 0 fail, 0 open.
+   Remaining: the renewed independent review. Then, 2026-12-17, Cursor had
+   updated itself to 3.33.38, and the maintainer chose to requalify on it.
+   Cursor 3.33 ships Workspace Trust off, so every folder counts as trusted
+   and the trust refusal never applied; at the maintainer's decision the
+   product now refuses unless `security.workspace.trust.enabled` is exactly
+   true (a product change, `473527d`). A new required row per product,
+   trust-off, proves the refusal installed: the product activates, its view
+   shows the refusal, Launch opens nothing, no Setu-TS file is read and no
+   port or supervisor appears. The harness had run every trusted lane with
+   trust off; they now run with it on, the fixture folder seeded as trusted
+   in the fresh profile as a user's Trust click records it. Code - OSS keeps
+   trust in shared storage outside the profile (the user's real one by
+   default), so each run now has its own `--shared-data-dir`; fixtures
+   resolve as of the release set's publication (`npm --before`), after `tsx`
+   4.23.16 floated into a fresh preparation. Candidate `682c03fe` audits
+   clean, reproduces at `0a69ddb`, and every row passes: 26 pass, 0 fail,
+   0 open. Remaining: the renewed independent review. The review of
+   2026-12-21 blocked that candidate on R1: turning Workspace Trust on
+   without the restart the editor asks for let the product run in a folder
+   never trusted. Fixed in the product (`fcc1b00`: the setting must have been
+   true at activation and still be; any change waits for a restart), with
+   R2–R4 fixed in the harness; candidate `6706a910` passes every row from
+   `9426121`. The re-review of 2026-12-21 blocked it on S1: the record was
+   per activation, so a first activation after the change, or Developer:
+   Restart Extension Host, read the new value. Fixed in the product
+   (`5b102b6`: activation at the editor's start, the setting recorded once
+   per run of the editor, keyed by its main process); candidate `98fb9913`
+   passes every row from `5b102b6` (web from `945055a`). Its re-review
+   found S1 and S3 resolved, nothing blocking, and reported T1 (a folder
+   trusted after the first 30 seconds asks for a restart) with T2–T3 in the
+   docs. Answered with wording and documentation (`2d310ca`); candidate
+   `caf42c77` passes every row. The maintainer decided on 2026-12-22 that
+   this wording and documentation change needs no further independent
+   review. The CodeRabbit review of PR 18 found the 30-second check summed
+   wrongly (fixed in `bc85dcb`, with auditor, schema and preparation
+   hardening); candidate `a1f8cf82` passes every row from `541bbf6`.
+   The renewed independent re-review of 2026-12-22 passed it with no
+   blocking defect (U1–U6 low or informational, open). Remaining: the
+   release.
 7. Update user documentation only to the support claims the evidence proves.
-   Publication remains a separate explicitly authorized action.
+   Publication remains a separate explicitly authorized action. Done ahead of
+   step 6, 2026-11-16 (maintainer's order, so the review covers the archive
+   that ships): `README.md` is now the installed-VSIX page described in
+   "Preview documentation and known limitations", and the developer notes moved
+   to `docs/development.md`. The audit passes for the first time; the
+   candidate is `2a4d9b6f1f457a16d944f3636c7e7dc5d54865072d780deeb0caa924c3c38e89`.
+   Its supported-editor row names Visual Studio Code 1.138.0 as well as Code -
+   OSS 1.138.0: that is the release claim, and the release stays blocked until
+   the Microsoft VS Code lanes pass; if they cannot, the README changes, and
+   with it the candidate.
 
 D04 is complete only when the exact release set resolves from npm; both clean
-builds match; package audit passes; identified Linux VS Code and Code OSS
+builds match; package audit passes; identified Linux Code OSS and Cursor
 installed workflows pass; every required refusal context has real evidence and
 every optional one is marked unit-tested only; all required
 S01–S18 rows have a non-open disposition; normal/release coverage passes; and

@@ -6,15 +6,32 @@ import { readFile, writeFile, rm } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { activate, deactivate } from "../../src/extension";
 import { statusCommand } from "../../src/editor/connection";
+import { runSource } from "../../src/editor/run";
 import * as editor from "../fixtures/vscode";
 import recipes from "../../.tmp/artifacts/recipes.json";
 import { preparedNodeProject, preparedProject } from "../fixtures/projects";
-function context() {
+/** The editor run the tests' extension host belongs to (`src/editor/run`). */
+const run = { main: 1000, self: 1100, uptime: 1 };
+const stat = (ticks: number) =>
+  `9 (electron) S ${Array<number>(18).fill(1).join(" ")} ${ticks} 0`;
+runSource.parent = () => 4242;
+runSource.uptime = () => run.uptime;
+runSource.read = (path) =>
+  path === "/proc/sys/kernel/random/boot_id"
+    ? "boot"
+    : stat(path === "/proc/4242/stat" ? run.main : run.self);
+function context(memento = new Map<string, unknown>()) {
   const subscriptions: { dispose(): unknown }[] = [];
   return {
     subscriptions,
     extensionPath: resolve("."),
     extensionMode: 3,
+    globalState: {
+      get: (key: string) => memento.get(key),
+      update: async (key: string, value: unknown) => {
+        memento.set(key, value);
+      },
+    },
   } as unknown as VSCode.ExtensionContext;
 }
 async function select(api: ReturnType<typeof activate>) {
@@ -291,6 +308,113 @@ test("a selected Node project that becomes a Deno project before launch is refus
     await deactivate();
     for (const d of ctx.subscriptions) d.dispose();
     editor.state.errors = [];
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test("Workspace Trust off is refused; a change applies only after an editor restart, not an extension-host restart; turning it off stops a live session", async () => {
+  const fixture = await preparedProject(true);
+  editor.workspace.workspaceFolders = [
+    { uri: { scheme: "file", fsPath: fixture.root } },
+  ];
+  // The extension's global state outlives extension-host restarts.
+  const memento = new Map<string, unknown>();
+  let ctx = context(memento);
+  let api: ReturnType<typeof activate>;
+  // Stop the extension host and start a new one in the same editor run.
+  const restartHost = (late = true) => {
+    for (const d of ctx.subscriptions) d.dispose();
+    run.self += late ? 6000 : 0;
+    ctx = context(memento);
+    api = activate(ctx);
+  };
+  // Restart the editor: a new main process, and a host that starts with it.
+  const restartEditor = () => {
+    for (const d of ctx.subscriptions) d.dispose();
+    run.main += 10_000;
+    run.self = run.main + 100;
+    ctx = context(memento);
+    api = activate(ctx);
+  };
+  const refused = async (pattern: RegExp) => {
+    const asked = editor.state.details.length;
+    await editor.commands.executeCommand("setuDevtool.refresh");
+    assert.equal(api.projectIds().length, 0);
+    assert.match(api.rows()[0] ?? "", pattern);
+    await editor.commands.executeCommand("setuDevtool.select", "x");
+    await editor.commands.executeCommand("setuDevtool.launch");
+    assert.equal(editor.state.details.length, asked, "no launch modal");
+  };
+  // The editor starts with trust off (Cursor's default).
+  editor.state.trustEnabled = false;
+  api = activate(ctx);
+  try {
+    await refused(/Turn on Workspace Trust/);
+    // Review R1: turned on without the restart the editor asks for, the
+    // editor still treats every folder as trusted, so nothing may run.
+    editor.setTrustEnabled(true);
+    assert.match(api.rows()[0] ?? "", /Restart the editor/);
+    await refused(/Restart the editor to apply/);
+    // Review S1, scenario B: Developer: Restart Extension Host is not a
+    // restart of the editor.
+    await deactivate();
+    restartHost();
+    await refused(/Restart the editor to apply/);
+    // Review S1, scenario A: changed while no extension host could see it.
+    restartEditor();
+    editor.state.trustEnabled = false;
+    await refused(/Restart the editor to apply/);
+    // Only the run's start counts: a later activation without a record is
+    // not trusted to see the start (installed or enabled mid-run).
+    editor.state.trustEnabled = true;
+    memento.clear();
+    restartHost();
+    await refused(/this extension was not active when it started/);
+    restartHost(false);
+    run.uptime = 60;
+    restartHost(false);
+    run.uptime = 1;
+    await refused(/this extension was not active when it started/);
+    // A value that is not exactly true is not enforcement either.
+    editor.state.trustEnabled = "true";
+    restartEditor();
+    await refused(/Turn on Workspace Trust/);
+    // After a restart of the editor with trust on, it works, and keeps
+    // working across an extension-host restart.
+    editor.state.trustEnabled = true;
+    restartEditor();
+    restartHost();
+    const status = editor.statusItems.at(-1)!;
+    await select(api);
+    assert.ok(api.projectIds().length > 0);
+    editor.state.confirmation = "Launch";
+    await editor.commands.executeCommand("setuDevtool.launch");
+    for (let i = 0; i < 100 && status.text !== "Setu: Live"; i++)
+      await delay(50);
+    assert.equal(status.text, "Setu: Live");
+    // Another setting changing leaves the session alone.
+    editor.configurationChanged.fire({ affectsConfiguration: () => false });
+    assert.equal(status.text, "Setu: Live");
+    // Off while Live: the session stops and the list is cleared; turning it
+    // back on still waits for a restart of the editor.
+    editor.setTrustEnabled(false);
+    // Idle only: Stopping and Cleanup required both mean it still runs.
+    const text = (): string => status.text;
+    for (let i = 0; i < 100 && text() !== "Setu: Idle"; i++) await delay(50);
+    assert.equal(text(), "Setu: Idle");
+    assert.equal(api.projectIds().length, 0);
+    assert.equal(api.selected(), undefined);
+    editor.setTrustEnabled(true);
+    await refused(/Restart the editor to apply/);
+    await deactivate();
+    restartHost();
+    await refused(/Restart the editor to apply/);
+  } finally {
+    editor.state.trustEnabled = true;
+    editor.state.confirmation = undefined;
+    run.uptime = 1;
+    await deactivate();
+    for (const d of ctx.subscriptions) d.dispose();
     await rm(fixture.root, { recursive: true, force: true });
   }
 });

@@ -138,6 +138,10 @@ process.on("message", (raw: unknown) => {
     env.SETU_DEVTOOL_SESSION_ID = id;
     env.SETU_DEVTOOL_SESSION_KEY = key;
     if (value.member !== null) env.SETU_DEVTOOL_MEMBER = value.member;
+    // Defined and empty, so a script's `--env-file-if-exists=.env` (framework
+    // 0.12.0 sibling scripts) cannot supply one: Node takes a .env value only
+    // for a variable the environment leaves undefined (measured).
+    if (typeof npm === "string") env.NODE_OPTIONS = "";
     started = true;
     clearTimeout(startupTimer);
     const child = spawn(

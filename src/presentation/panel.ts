@@ -18,7 +18,7 @@ const TOPICS = Object.freeze({
   security:
     "https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/security.md",
   "framework-contract":
-    "https://github.com/setu-ts/setu-ts/blob/d7a04734be8a4658774c7fe5b5e30297d5103ef3/docs/diagnostics-protocol.md",
+    "https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/docs/diagnostics-protocol.md",
 });
 
 export interface InspectionSession {

@@ -1,5 +1,6 @@
 import { discover, type Discovery, type Project } from "./discovery/discover";
 import { refusal } from "./editor/context";
+import { editorRun, trustRecord, TRUST_RECORD } from "./editor/run";
 import { RefreshQueue } from "./editor/refresh";
 import * as vscode from "vscode";
 import { realpath } from "node:fs/promises";
@@ -31,8 +32,27 @@ export function activate(context: vscode.ExtensionContext): {
   let disposed = false,
     sample = false;
   let inspection: InspectionPanel | undefined;
+  // Only an explicit true counts as enforced. The setting applies only after
+  // an editor restart, so it must have been true when this run of the editor
+  // started and still be true now; any change refuses until the editor
+  // restarts. The extension activates at startup and records the value per
+  // run, which survives extension-host restarts (review S1).
+  const trustSetting = () =>
+    vscode.workspace
+      .getConfiguration("security")
+      .get<boolean>("workspace.trust.enabled") === true;
+  let trustAtStart = trustRecord(
+    context.globalState.get(TRUST_RECORD),
+    editorRun(),
+    trustSetting(),
+  );
+  if (trustAtStart) void context.globalState.update(TRUST_RECORD, trustAtStart);
+  let trustChanged = trustAtStart?.changed === true;
   const guard = () =>
     refusal({
+      trustChanged,
+      trustEnabled: trustSetting(),
+      trustAtStart: trustAtStart?.enabledAtStart,
       trusted: vscode.workspace.isTrusted,
       desktop: vscode.env.uiKind === vscode.UIKind.Desktop,
       remote: vscode.env.remoteName !== undefined,
@@ -198,6 +218,26 @@ export function activate(context: vscode.ExtensionContext): {
     ),
     tree.onDidChangeVisibility((event) => {
       if (event.visible && !sample) void refresh();
+    }),
+    // Workspace Trust turned off while running: stop and forget everything.
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (!event.affectsConfiguration("security.workspace.trust.enabled"))
+        return;
+      trustChanged = true;
+      if (trustAtStart) {
+        trustAtStart = { ...trustAtStart, changed: true };
+        void context.globalState.update(TRUST_RECORD, trustAtStart);
+      }
+      const reason = guard();
+      if (!reason) return;
+      void session.stop();
+      uiGeneration++;
+      if (debounce) clearTimeout(debounce);
+      debounce = undefined;
+      queue.invalidate();
+      clearWatchers();
+      clear(reason);
+      sample = false;
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       const activeRoot = session.activeRoot;

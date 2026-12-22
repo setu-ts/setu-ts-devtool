@@ -285,7 +285,7 @@ test("Node preflight compares the scripts, entry and runner, and requires an ins
               ],
               [
                 join(fixture.root, "apps/worker/package.json"),
-                (t: string) => t.replace("tsx watch main.ts", "tsx main.ts"),
+                (t: string) => t.replace("tsx watch --import", "tsx --import"),
               ],
             ] as [string, (text: string) => string][])
           : []),
@@ -440,7 +440,9 @@ test("recipe matchers cover the Node catalog", () => {
   assert.ok(runnerMatches(recipes.node.runner[0]!, "node"));
   assert.equal(runnerMatches(recipes.node.runner[0]!), false);
   assert.ok(scriptMatches("tsx main.dev.ts", true));
-  assert.ok(scriptMatches("tsx dev.ts", false));
+  for (const sibling of recipes.node.siblingScripts)
+    assert.ok(scriptMatches(sibling, false), sibling);
+  assert.equal(scriptMatches("tsx watch main.ts", false), false);
   assert.equal(scriptMatches("tsx main.dev.ts", false), false);
   assert.equal(scriptMatches(1, false), false);
 });

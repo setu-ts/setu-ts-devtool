@@ -67,6 +67,15 @@ for (const workspace of [false, true])
           join(at, ".npmrc"),
           `script-shell=/nonexistent/shell\nnode-options=--require=${preload}\n`,
         );
+      // Since framework 0.12.0 every sibling's start:dev loads its .env,
+      // which Node applies to any variable the environment leaves undefined.
+      const dotenv = `NODE_OPTIONS=--require=${preload}\nSETU_DEVTOOL_SESSION_ID=${"0".repeat(32)}\nSETU_DEVTOOL_SESSION_KEY=${"1".repeat(64)}\n`;
+      for (const at of new Set([
+        fixture.root,
+        dir,
+        ...(workspace ? [join(fixture.root, "apps/worker")] : []),
+      ]))
+        await writeFile(join(at, ".env"), dotenv);
       const manifestPath = join(dir, "package.json");
       const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
       manifest.scripts.predev = `node -e "require('fs').appendFileSync('${marker}','pre\\n')"`;

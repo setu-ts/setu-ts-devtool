@@ -70,8 +70,30 @@ test("authoritative workspace validates every member and strips transport creden
     assert.equal(result.projects[0]?.diagnosticsPort, 4919);
     assert.equal(result.watchDirectories.length, 2);
     assert.equal(JSON.stringify(result).includes("synthetic-secret"), false);
+    // Version 2 (framework 0.12.0): `broker` replaces `transport`, and members
+    // may name a debugger and a frontend dev-server port.
+    const second = {
+      version: 2,
+      basePort: 3000,
+      broker: "memory",
+      members: [
+        {
+          name: "api",
+          port: 3000,
+          devtoolPort: 4919,
+          inspectPort: 5000,
+          vitePort: 5173,
+        },
+      ],
+    };
+    await writeFile(join(root, "setu.workspace.json"), JSON.stringify(second));
+    assert.equal((await discover([root])).projects[0]?.diagnosticsPort, 4919);
+    const member = second.members[0]!;
     for (const manifest of [
-      { ...valid, version: 2 },
+      { ...valid, version: 3 },
+      { ...second, members: [{ ...member, inspectPort: "5000" }] },
+      { ...second, members: [{ ...member, vitePort: 4919 }] },
+      { ...second, members: [{ ...member, inspectPort: 3000 }] },
       { ...valid, runtime: "node" },
       { ...valid, members: [{ name: "../api", port: 3000 }] },
       { ...valid, members: [{ name: "api", port: 3000, devtoolPort: 3000 }] },
