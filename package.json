@@ -168,6 +168,7 @@
     "functions": 90
   },
   "overrides": {
-    "minimatch": "11.0.22"
+    "minimatch": "11.0.22",
+    "glob": "15.0.10"
   }
 }
