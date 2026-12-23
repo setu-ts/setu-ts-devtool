@@ -10,15 +10,28 @@ import { createServer } from "node:net";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import recipes from "../../.tmp/artifacts/recipes.json";
+/**
+ * Test files run in parallel processes, and a port that `listen(0)` handed out
+ * is free again before the application binds it. Another test, or any outgoing
+ * connection, could take it in between. So each process draws from its own
+ * block, below Linux's outgoing range (32768 and up).
+ */
+const PORT_BLOCK = 100;
+const PORT_BASE = 10000 + (process.pid % 200) * PORT_BLOCK;
+let nextPort = 0;
 export async function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
+  for (let tried = 0; tried < PORT_BLOCK; tried++) {
+    const port = PORT_BASE + (nextPort++ % PORT_BLOCK);
+    if (await bindable(port)) return port;
+  }
+  throw new Error("No free test port");
+}
+function bindable(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
     const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      if (typeof address !== "object" || address === null) throw new Error();
-      server.close(() => resolve(address.port));
-    });
+    server.once("error", () => resolve(false));
+    // No host: applications bind every address, not only loopback.
+    server.listen(port, () => server.close(() => resolve(true)));
   });
 }
 /**
