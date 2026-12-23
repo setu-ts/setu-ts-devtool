@@ -872,19 +872,21 @@ export async function nothingRestored(page) {
 
 /**
  * Filter terms that discriminate between timeline rows ("" clears), so a
- * render that satisfies one is the host's answer, not a coincidence.
+ * render that satisfies one is the host's answer, not a coincidence. The
+ * host matches "kind stage" with a space while a row shows "kind/stage", so
+ * a term with a slash would match nothing.
  */
 /** The panel's nodes per page; the stress topology fills more than one. */
 export const STRESS_PAGE_NODES = 100;
 
-export const STRESS_TERMS = ["request/", "middleware/", "", "handler"];
+export const STRESS_TERMS = ["request", "middleware", "", "handler"];
 
 /**
  * Terms whose result always shows rows under streaming load: every request
  * records a request event, and "" clears the filter. For these an empty
  * timeline is not the answer (another term's result can be empty).
  */
-export const STRESS_TERMS_WITH_ROWS = new Set(["request/", ""]);
+export const STRESS_TERMS_WITH_ROWS = new Set(["request", ""]);
 
 /**
  * One UI action measured inside the panel: from the input event to the
