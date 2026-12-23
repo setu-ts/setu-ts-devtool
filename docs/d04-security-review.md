@@ -1097,3 +1097,185 @@ All under `.tmp/review-a1f8cf82/`:
 - the PR 18 thread export `pr18-comments.txt`.
 
 Rerun records are in `.tmp/release/d04/evidence/hosts/{code-oss,cursor}/` and `.tmp/release/d04/evidence/process/{code-oss,cursor}-normal.json`.
+
+## Candidate `703eeeb9`: re-review, 2026-12-23
+
+### Decision
+
+**Releasable for the stated scope**: the D04 free preview on Linux, on Code - OSS 1.138.0 and Cursor 3.33.38 in `--classic` mode.
+
+- The `run.ts` change is correct, only makes parsing stricter, and opens no gap I could find. S1 scenarios A and B and the late-install case refuse on both installed products.
+- The candidate is authentic and rebuilds byte for byte from `577a8eb`.
+- Every gate passes except `test:release-unit`. Its one failure is the expected one: `docs/d04-validation.md` still names `a1f8cf82`. The gate must be rerun once that record is updated.
+- No finding blocks. V1 is a low-severity provenance gap; I showed it does not affect this candidate. V2–V5 are informational.
+- The stress failure at `577a8eb` was a harness defect, not a product defect. `38af654` strengthens the row. Mixing the two source commits is acceptable for this candidate if the validation record says so.
+
+Reviewer: a separate review agent that did not write this change. It edited no tracked file and made no commit, push, PR comment or other external action. `git status` at `38af654` is clean.
+
+### Revision audited
+
+- Branch `fix/d04-stress-filter-terms` at `38af654`, reviewed over `541bbf6..38af654`.
+- Candidate `703eeeb96f9f539d257bb15d7c0034bfe7d2394b08f094596d02d8399e94d024`, built from `577a8eb`.
+- The only product source change since `a1f8cf82` is `startTicks` in `src/editor/run.ts`. Unpacking both candidates shows one differing file, `dist/extension.cjs`. Split into statements, that function is its only difference.
+- `577a8eb..38af654` changes only `scripts/release/drive-editor.mjs` (two constants and a comment) and its test.
+
+### What the reviewer ran
+
+**Candidate**
+
+- The archive, the canonical `.vsix` and the `.sha256` file agree on the hash. It has nine entries, `activationEvents: ["*"]`, and `untrustedWorkspaces` and `virtualWorkspaces` unsupported.
+- A fresh `git archive` of `577a8eb`, built with the repository's `replicaBuild`, gives the same hash.
+- The author's `reproducibility.json` names head `577a8eb`, and both of its replicas match.
+
+**Gates**
+
+| Gate                             | Result                                                                                                                                                                                                    |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`, `format:check`, `build` | pass                                                                                                                                                                                                      |
+| `test:coverage`                  | 116/116; every `src` file at least 90% on branch, function and line (lowest: `presentation.ts` branches 90.19, `launcher.ts` functions 90.9; `run.ts` 100 / 96.55 / 100 for lines / branches / functions) |
+| `test:release-unit`              | 190 of 191; the one failure is the documented-hash comparison in `docs.test.mjs`                                                                                                                          |
+
+**Trust probes, both products**
+
+- **S1 A and B.** The setting was turned on and the editor's restart declined, then Developer: Restart Extension Host was run. The view says "Restart the editor to apply the Workspace Trust change." both times. Select lists nothing, and Launch opens no input or dialog.
+- **Afterwards.** After Reload Window, after an extension-host SIGKILL, and in a second window, no product command is offered. The stored record is `enabledAtStart: false, changed: true`.
+- **Late install.** The host was restarted about 22.6 s into the run and the extension installed about 14 s later. The view says "Restart the editor: this extension was not active when it started." and no launch input opens.
+- **Control.** Installing in the run's first seconds is accepted, and the launch input opens.
+
+**Installed lanes** (first attempt, all pass)
+
+| Lane                           | Code - OSS         | Cursor             |
+| ------------------------------ | ------------------ | ------------------ |
+| Trusted (4) and normal cleanup | pass               | pass               |
+| Trust off                      | pass               | pass               |
+| Restricted                     | pass               | not rerun          |
+| Egress, Deno and Node          | pass, 0 violations | pass, 0 violations |
+| Crash, Deno and Node workspace | pass               | not a required row |
+
+- Web passes (run once; the row is shared).
+- In the egress lanes the extension host reached only `127.0.0.1:49191`.
+- `npm run check:d04-evidence`: "releasable: 26 pass, 0 fail, 0 open (703eeeb9…)". This covers 20 rows I reran and 6 of the author's: stress, virtual on both products, Cursor restricted and the two preparation refusals.
+- Stress: one run from an instrumented scratch copy of `38af654`. It passed with p95 502 ms, max 507 ms, RSS +38.4 MiB and heap +19.8 MiB. It is not in the evidence tree, so the stress row there is still the author's.
+
+**Mutation checks**
+
+- I made 21 single-defect mutants of the release scripts in a scratch copy; 16 fail the tests. The five survivors are in V4.
+
+**Isolation**
+
+- A path, size and mtime fingerprint of the five real editor folders (422,031 entries) is identical before and after.
+- The Cursor install probes recorded an isolated `HOME` from the process environment. The Code - OSS probes did not capture it, so for that product I rely on the unchanged fingerprint.
+- No process matching the review, profile or fixture paths remained.
+
+### Trust gate (`src/editor/run.ts:52-61`)
+
+- The old code read an empty field 22 as 0, because `Number("")` is 0. The new code accepts only decimal digits that form a safe integer; anything else is `undefined`.
+- `editorRun` then returns no key and `late: true`, so it fails closed. The new unit cases cover an empty and a fractional field.
+- The lateness sum, the run key and the record logic are unchanged.
+
+### The stress failure and mixed source commits
+
+- **Cause.** `fca151b` began requiring visible rows for the term `request/`. The product matches against `kind stage`, joined by a space (`src/model/presentation.ts`), so that term can never match. The action therefore always reached the harness's 3,000 ms timeout.
+- **It accounts for the numbers.** `request/` is 167 of the 1,000 actions, about 17%, which forces p95 to exactly 3,000 ms. The failing run took about 410 s longer than the passing one by sample count; 167 timeouts explain about 417 s. Memory, frame gaps, capture quality and the burst were normal in both failing runs.
+- **`38af654` does not weaken the row.** No bound, action count or load changed. `request` now has to show matching rows. Earlier passes, including `a1f8cf82`, accepted an empty timeline for the slash terms, so this measurement is stronger than theirs.
+- **Mixing commits is acceptable.** The candidate hash is the same in all rows. The only harness difference is in `measuredAction`, which only the stress lane calls. My reruns at `38af654` also pass.
+
+### Findings
+
+**V1 (low; build provenance, S17): the installed `@setu-ts/diagnostics-plugin` is not verified, only `@setu-ts/common`.**
+
+- **Where:** `scripts/release/prepare-published-framework.mjs:126` and `:141`; `scripts/release/release-build.mjs:83-89`.
+- **Scenario:** `node_modules/@setu-ts/diagnostics-plugin` differs from its locked tarball. `buildClient` checks only lock metadata, bundles the altered code and records that bundle's own hash. The release build then accepts it. This package supplies the shipped diagnostics client. The CLI install used as the reference for `common` does not contain it.
+- **Confirmed:** yes, in a scratch tree. With the plugin altered, preparation's checks and `publishedFramework` accepted a client holding my marker. Altering `common` was refused.
+- **Effect on this candidate:** none. My replica did a fresh `npm ci`, which checks lock integrity, and matched byte for byte.
+- **Suggested fix:** compare both packages with a clean `npm ci` of the root lock, and record and recheck both digests. `jsonc-parser` is also bundled from `node_modules`, and I saw no content check for it on this path; include it.
+
+**V2 (informational; evidence): acceptance neither checks nor reports mixed source commits, and a record does not show that the harness was clean.**
+
+- **Where:** `scripts/release/check-evidence.mjs:161`; `scripts/release/host-lanes.mjs:1033`.
+- **Scenario:** a lane run with uncommitted harness edits records plain `HEAD`. The checker copies `sourceCommit` into `acceptance.json` but never compares it.
+- **Confirmed:** the mixed commits were accepted silently in my run. The uncommitted-edits case is from reading the code.
+- **Suggested fix:** record whether the tree was clean, and print the distinct source commits. For this release, name both commits in `docs/d04-validation.md`, which now claims one commit for every run.
+
+**V3 (informational; stress, S14): the `middleware` term matches nothing in the real fixture.**
+
+- **Where:** `scripts/release/drive-editor.mjs:882`; `test/release/drive-editor.test.mjs:539`.
+- **Observed:** in my instrumented run all 167 `middleware` actions ended on an empty timeline. `request`, `handler` and the cleared filter always showed rows. The new test passes because it supplies a synthetic middleware event.
+- **Impact:** small. In the action order the preceding timeline normally has rows, so an empty one is still the host's answer. It does not show matching rows being rendered.
+- **Confirmed:** yes.
+- **Suggested fix:** use a term the fixture emits, such as `lifecycle`, or give the fixture a middleware. Then require rows for every term.
+
+**V4 (informational; test gaps): five of the 21 mutants survive.**
+
+- `main` not calling `verifiedCommon` (`prepare-published-framework.mjs:895`).
+- The fixture digest omitting the generated files (`:945`).
+- A failed cleanup summary not setting the exit status (`host-lanes.mjs:1636`).
+- The packager being loaded before the replica's `npm ci` (`reproduce-vsix.mjs:117`).
+- The in-panel row requirement being removed (`drive-editor.mjs:934`). The failed run at `577a8eb` shows that this guard works in the real panel.
+- The code is correct today in all five places; a regression would go unnoticed by the unit tests.
+- **Suggested fix:** move the first three into tested functions, assert the import order, and run the panel function against a DOM.
+
+**V5 (informational; egress audit, S08): thread-group resolution has two theoretical errors.**
+
+- **Where:** `scripts/release/audit-network.mjs:301-312`.
+- **Scenario 1:** a thread-creation chain longer than 64 resolves to an intermediate thread. It gets no product role, so its remote connection would be tallied as the editor's, not reported as a violation.
+- **Scenario 2:** if a process id is later reused for a thread, the earlier process's `execve` is attributed to that thread's group.
+- **Confirmed:** both on synthetic traces. Neither is likely in a real run: `pid_max` is 4,194,304 and the lanes are short.
+- **Suggested fix:** follow the chain until it ends, with a visited set, and throw on a cycle.
+
+### Status of earlier findings
+
+- **S1, S3 and T1:** still resolved, shown on both products. **T2 and T3:** the diff does not change them.
+- **U1, U2, U6:** open; `audit-vsix.mjs` and `docs.test.mjs` are not in the diff.
+- **U3:** did not recur. All Cursor Node rows passed first time. The cause is still unknown.
+- **U4:** open at `src/editor/run.ts:78`. Stricter parsing keeps the non-finite case unreachable.
+- **U5:** open and not re-examined.
+- **Second CodeRabbit review of PR 18:** I checked the code findings against the diff. They are fixed, with two qualifications: the `@setu-ts/common` fix leaves V1, and the empty-timeline fix introduced the stress failure that `38af654` corrects.
+
+### Other changes since `a1f8cf82`
+
+- **Evidence checker.** Requiring a build identity and a Boolean `identical` only tightens acceptance.
+- **Crash lane.** Survivors are revalidated by start time and cleaned up even when reopening fails. The reopening error is still the one reported.
+- **Listeners, web server, recorder path.** The cleanup scopes are correct and the shell quoting is sound.
+- **Preparation.** Missing template projects are refused. The fixture digest now covers the generated files as launched, so it differs from the `a1f8cf82` records by design.
+- **Reproducibility.** The replica's packager loads after its own `npm ci`, and its archive libraries must resolve inside the replica.
+- **Credentials, webview data and the product's process ownership:** no change.
+
+### What could not be verified
+
+- **Not rerun:** virtual on both products, Cursor restricted, the preparation refusals, the unmodified stress lane and the two-replica script. I judged these from the author's records.
+- **Cursor extension-host kill:** the probe found another host that was already running, so it does not show an automatic restart there. Code - OSS did restart its host automatically.
+- **Setting changes** were made by editing the isolated `settings.json`, not through the Settings UI.
+- **Not exercised:** suspend and resume, a startup slower than 30 s, a setting change before the first activation (T3), and enabling a disabled extension.
+- **Not tested:** Microsoft VS Code, remote windows, Windows and macOS.
+
+### Before release
+
+- Update `docs/d04-validation.md` to `703eeeb9`, naming `577a8eb` as the build commit and both harness commits. Then rerun `npm run test:release-unit`.
+- The evidence tree now mixes the author's rows with my 20 reruns. The author's original set is untouched in `evidence-703eeeb9`. Say which set the record describes.
+
+### Reviewer's files
+
+All under `.tmp/review-703eeeb9/`:
+
+- scripts: `scripts/{rebuild,v-probe,mutants,plugin-tamper,groups}.mjs`, `gates.sh`, `probes.sh`, `lanes.sh`
+- gates and rebuild: `gates.txt`, one log per gate, `rebuild.json`, `rebuild.log`
+- probes and lanes: `probe-*.log`, `lanes.txt`, `lane-*.log`, `evidence-check.log`
+- stress and mutants: `stress-actions.json`, `mutants.log`
+- isolation and threads: `home-before.txt`, `home-after.txt`, `pr18-comments.json`
+
+The rerun records are in `.tmp/release/d04/evidence/`.
+
+### Author's resolution — 2026-12-23 (V1–V5)
+
+- **V1, open.** The candidate is unaffected: two clean builds and the
+  reviewer's own, each after a fresh `npm ci`, are byte-identical. Follow-up:
+  verify and record every bundled package, not only `@setu-ts/common`.
+- **V2, answered in the record.** `docs/d04-validation.md` names both source
+  commits and the row each produced. The tree was clean at both. Recording
+  that in the evidence, and reporting mixed commits, is a follow-up.
+- **V3–V5, open.** Follow-ups in the harness and its tests; none changes the
+  packaged product.
+- **Evidence of record.** The validation record describes the author's runs
+  (`evidence-703eeeb9`). The reviewer's reruns are kept apart in
+  `evidence-703eeeb9-reviewer`.

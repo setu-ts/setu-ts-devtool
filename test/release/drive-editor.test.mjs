@@ -482,7 +482,10 @@ test("the documentation link is confirmed through the editor's own dialog", asyn
   assert.equal(ui.opened, true);
 });
 
+import { presentation } from "../../src/model/presentation.ts";
 import {
+  STRESS_TERMS,
+  STRESS_TERMS_WITH_ROWS,
   burst,
   measuredAction,
   notifications,
@@ -527,10 +530,43 @@ test("measured actions alternate filters and selection inside the panel", async 
   await measuredAction(panel, 3);
   // An empty timeline answers only a term whose result may be empty.
   assert.deepEqual(seen, [
-    { select: false, term: "request/", withRows: true },
+    { select: false, term: "request", withRows: true },
     { select: true, term: "", withRows: true },
     { select: false, term: "handler", withRows: false },
   ]);
+});
+
+test("every stress term finds rows through the product's own filter", () => {
+  const event = (sequence, kind, stage) => ({
+    sequence,
+    operationId: `op${sequence}`,
+    parentOperationId: null,
+    kind,
+    stage,
+    nodeId: null,
+    outcome: "ok",
+    atMs: 1,
+    durationMs: 1,
+  });
+  const capture = {
+    snapshot: undefined,
+    events: [
+      event(1, "request", "request"),
+      event(2, "middleware", "middleware"),
+      event(3, "handler", "handler"),
+    ],
+    lost: 0,
+    evicted: 0,
+  };
+  for (const term of STRESS_TERMS) {
+    const { events } = presentation(capture, { filter: term });
+    assert.equal(events.length, term === "" ? 3 : 1, term);
+    // The panel's row text, which measuredAction reads, holds the term too.
+    for (const { kind, stage } of events)
+      assert.ok(`${kind}/${stage}`.includes(term), term);
+  }
+  for (const term of STRESS_TERMS_WITH_ROWS)
+    assert.ok(STRESS_TERMS.includes(term));
 });
 
 test("the burst is refused when the host keeps an early value, and recovers", async () => {

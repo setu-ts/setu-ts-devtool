@@ -773,8 +773,12 @@ a separate, explicitly authorized action.
    wrongly (fixed in `bc85dcb`, with auditor, schema and preparation
    hardening); candidate `a1f8cf82` passes every row from `541bbf6`.
    The renewed independent re-review of 2026-12-22 passed it with no
-   blocking defect (U1–U6 low or informational, open). Remaining: the
-   release.
+   blocking defect (U1–U6 low or informational, open). PR 18 then merged with
+   the second CodeRabbit review's fixes. Requalified from `main` at
+   `577a8eb`: candidate `703eeeb9` passes every row (stress from `38af654`,
+   which corrects the harness's filter terms). The renewed independent
+   re-review of 2026-12-23 passed it with no blocking defect (V1–V5 low or
+   informational). Remaining: the release.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive
