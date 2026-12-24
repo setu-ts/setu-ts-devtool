@@ -413,26 +413,23 @@ export async function trustOffLane(deps) {
  */
 export async function refusalControl(deps, outside, workspace) {
   const trace = join(outside, "control.trace");
+  const count = async ({ bracket, extensionHost }) =>
+    deps.classifyFiles(deps.parseFileTrace(await readFile(trace, "utf8")), {
+      bracket,
+      workspace,
+      roles: new Map(extensionHost.tids.map((tid) => [tid, "extension-host"])),
+    }).violations.length;
   const run = await deps.controlRun({
     workspace,
     scratch: deps.scratch("restricted-control"),
-    drive: deps.driveControl,
+    drive: (session) => deps.driveControl(session, count),
     wrap: fileTracing(trace),
   });
   const activated = await deps.productActivated(run.dirs.user);
-  const result = deps.classifyFiles(
-    deps.parseFileTrace(await readFile(trace, "utf8")),
-    {
-      bracket: run.driven.bracket,
-      workspace,
-      roles: new Map(
-        run.driven.extensionHost.tids.map((tid) => [tid, "extension-host"]),
-      ),
-    },
-  );
-  if (!activated || result.violations.length === 0)
+  const violations = await count(run.driven);
+  if (!activated || violations === 0)
     throw new Error("The trusted control did not trip the refusal gate");
-  return { activated, violations: result.violations.length };
+  return { activated, violations };
 }
 
 /** The strace wrapper for file access during a refusal run. */
@@ -1233,7 +1230,7 @@ async function main() {
       ...(context === "restricted"
         ? {
             controlRun: hostRun("trusted"),
-            driveControl: (session) =>
+            driveControl: (session, violations) =>
               attachAnd(async (page) => {
                 const extensionHost = await drive.until(
                   async () =>
@@ -1241,14 +1238,7 @@ async function main() {
                     undefined,
                   { timeoutMs: 30_000, what: "the extension host" },
                 );
-                const start = Date.now() / 1000;
-                if (!(await drive.runCommand(page, "refresh")))
-                  throw new Error("The control's palette has no Refresh");
-                // A traced editor is slow: leave the scan time to finish.
-                await new Promise((resolveWait) =>
-                  setTimeout(resolveWait, 10_000),
-                );
-                return { bracket: [start, Date.now() / 1000], extensionHost };
+                return drive.driveControl(page, extensionHost, violations);
               })(session),
           }
         : {}),

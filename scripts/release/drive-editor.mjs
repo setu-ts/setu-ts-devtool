@@ -157,6 +157,8 @@ export const timeouts = {
   settle: 5000,
   restart: 3000,
   poll: 200,
+  // Between readings of a growing file trace, which is parsed whole.
+  trace: 500,
 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -485,6 +487,27 @@ export async function driveRefusal(page) {
     restrictedBadge,
     editorPromptsDeclined: declinedPrompts.splice(0),
   };
+}
+
+/**
+ * The refusal gate's trusted control: one Refresh, then the bracket stays
+ * open until the trace shows an access the gate would refuse.
+ * `violations(driven)` counts those inside the bracket so far.
+ */
+export async function driveControl(page, extensionHost, violations) {
+  const start = Date.now() / 1000;
+  if (!(await runCommand(page, "refresh")))
+    throw new Error("The control's palette has no Refresh");
+  return until(
+    async () => {
+      const driven = { bracket: [start, Date.now() / 1000], extensionHost };
+      return (await violations(driven)) > 0 ? driven : undefined;
+    },
+    {
+      poll: timeouts.trace,
+      what: "the trusted control to read a project file",
+    },
+  );
 }
 
 /** Closes the window as a person would; the extension deactivates. */
