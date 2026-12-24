@@ -49,7 +49,7 @@ import { FakePanel, FakeWorkbench, fakeChromium } from "./fake-workbench.mjs";
 
 const DIR = "/fixtures/d04-deno";
 const DIALOG = (runtime = "Deno: /usr/bin/deno") =>
-  `Launch d04-deno?\nDirectory: ${DIR}\nStarts: d04-deno\nInstrumented: d04-deno\n${runtime}\nDiagnostics port: 49191\nThe session renews automatically.`;
+  `Launch d04-deno?\nFolder: ${DIR}\nStarts: d04-deno\nInspects: d04-deno\n${runtime}\nDiagnostics port: 49191\n\nStop ends everything this launch starts.`;
 const fixture = {
   label: "d04-deno",
   member: null,
@@ -311,13 +311,19 @@ test("the first-session workflow: capture, filter, select, Clear, reopen", async
   await selectProject(ui, "d04-deno");
   await launchSelected(ui, fixture);
   const evidence = await inspectWorkflow(ui, http);
-  assert.deepEqual(evidence.captured.nodes, 1);
-  assert.deepEqual(evidence.filtered, { term: "op1", rows: 2 });
-  assert.equal(evidence.selected, true);
-  assert.equal(evidence.afterClear, 2);
-  assert.equal(evidence.reopened, 2);
-  const state = await panelState(ui.panel);
-  assert.equal(state.state, "running");
+  assert.deepEqual(evidence.captured, {
+    requests: 1,
+    quality: "Lost before they were read: 0",
+    nodes: 1,
+    routes: 1,
+  });
+  assert.deepEqual(evidence.filtered, { term: "Route r1", rows: 1 });
+  assert.deepEqual(evidence.selected, ["Request", "Handler"]);
+  assert.equal(evidence.afterClear, 1);
+  assert.equal(evidence.reopened, 1);
+  assert.equal((await panelState(ui.panel)).state, "Running");
+  ui.panel.state = "Not connected";
+  assert.equal((await panelState(ui.panel)).state, null);
 });
 
 test("the workflow fails on a missing capture, empty graph or restored records", async () => {
@@ -327,11 +333,25 @@ test("the workflow fails on a missing capture, empty graph or restored records",
     path === "/ready" || path === "/items" ? 200 : 0;
   await assert.rejects(
     inspectWorkflow(silent.ui, noCapture),
-    /the \/items record in the timeline.*panel showed/,
+    /the \/items request.*panel showed/,
   );
   const empty = product({ panel: { nodes: [] } });
   empty.ui.status = "Setu: Live";
-  await assert.rejects(inspectWorkflow(empty.ui, empty.http), /graph is empty/);
+  await assert.rejects(
+    inspectWorkflow(empty.ui, empty.http),
+    /composition is empty/,
+  );
+  const bare = product({ panel: { routes: [] } });
+  bare.ui.status = "Setu: Live";
+  await assert.rejects(inspectWorkflow(bare.ui, bare.http), /route list is/);
+  // A pane that is not the request's own does not count as a selection.
+  const stepless = product();
+  stepless.ui.status = "Setu: Live";
+  stepless.capture.steps = ["Request"];
+  await assert.rejects(
+    inspectWorkflow(stepless.ui, stepless.http),
+    /the selected request's steps/,
+  );
   const failing = product();
   failing.ui.status = "Setu: Live";
   await assert.rejects(
@@ -373,7 +393,7 @@ test("the workflow fails on a missing capture, empty graph or restored records",
   };
   await assert.rejects(
     inspectWorkflow(rewinding.ui, rewinding.http),
-    /Clear restored 2 \/items records/,
+    /Clear restored 1 requests/,
   );
 });
 
@@ -384,7 +404,7 @@ test("the restart workflow: nothing restored, explicit relaunch, Stop from the p
     activated: { projects: 2 },
     status: "Setu: Idle",
   });
-  assert.ok(evidence.relaunched >= 2);
+  assert.ok(evidence.relaunched >= 1);
   assert.equal(evidence.statusAfterStop, "Setu: Idle");
   const live = product({ status: "Setu: Live" });
   await assert.rejects(
@@ -482,10 +502,10 @@ test("the documentation link is confirmed through the editor's own dialog", asyn
   assert.equal(ui.opened, true);
 });
 
-import { presentation } from "../../src/model/presentation.ts";
 import {
   STRESS_TERMS,
-  STRESS_TERMS_WITH_ROWS,
+  STRESS_TABS,
+  STRESS_TAB_ACTIONS,
   burst,
   measuredAction,
   notifications,
@@ -527,53 +547,30 @@ test("measured actions alternate filters and selection inside the panel", async 
   };
   assert.deepEqual(await measuredAction(panel, 0), { kind: "filter", ms: 12 });
   assert.deepEqual(await measuredAction(panel, 2), { kind: "select", ms: 12 });
-  await measuredAction(panel, 3);
-  // An empty timeline answers only a term whose result may be empty.
+  await measuredAction(panel, STRESS_TAB_ACTIONS);
   assert.deepEqual(seen, [
-    { select: false, term: "request", withRows: true },
-    { select: true, term: "", withRows: true },
-    { select: false, term: "handler", withRows: false },
+    { select: false, term: "200", tab: "requests" },
+    { select: true, term: "", tab: "requests" },
+    { select: true, term: "", tab: "composition" },
   ]);
+  assert.equal(new Set(STRESS_TABS).size, 3);
 });
 
-test("every stress term finds rows through the product's own filter", () => {
-  const event = (sequence, kind, stage) => ({
-    sequence,
-    operationId: `op${sequence}`,
-    parentOperationId: null,
-    kind,
-    stage,
-    nodeId: null,
-    outcome: "ok",
-    atMs: 1,
-    durationMs: 1,
-  });
-  const capture = {
-    snapshot: undefined,
-    events: [
-      event(1, "request", "request"),
-      event(2, "middleware", "middleware"),
-      event(3, "handler", "handler"),
-    ],
-    lost: 0,
-    evicted: 0,
-  };
-  for (const term of STRESS_TERMS) {
-    const { events } = presentation(capture, { filter: term });
-    assert.equal(events.length, term === "" ? 3 : 1, term);
-    // The panel's row text, which measuredAction reads, holds the term too.
-    for (const { kind, stage } of events)
-      assert.ok(`${kind}/${stage}`.includes(term), term);
+test("consecutive filter actions never ask for the filter already applied", () => {
+  let applied = null;
+  for (let index = 0; index < 1000; index++) {
+    if (index % 3 === 2) continue;
+    const term = STRESS_TERMS[index % STRESS_TERMS.length];
+    assert.notEqual(term, applied, `action ${index}`);
+    applied = term;
   }
-  for (const term of STRESS_TERMS_WITH_ROWS)
-    assert.ok(STRESS_TERMS.includes(term));
 });
 
 test("the burst is refused when the host keeps an early value, and recovers", async () => {
   const { ui, capture } = product();
   ui.panel = capture;
   capture.request("op1");
-  // The host applied an early message: the timeline stays filtered empty.
+  // The host applied an early message: the list stays filtered empty.
   capture.evaluateResult = () => (capture.filter = "zz-no-match");
   const result = await burst(ui, capture, 100);
   assert.deepEqual(
@@ -585,14 +582,14 @@ test("the burst is refused when the host keeps an early value, and recovers", as
     ],
     [true, 0, false, true],
   );
-  // All 100 applied: the box and the timeline agree, so nothing was refused.
+  // All 100 applied: the box and the list agree, so nothing was refused.
   capture.evaluateResult = () => (capture.filter = "");
   assert.equal((await burst(ui, capture, 100)).refused, false);
   // A panel that went away counts as refused and is reopened.
   const gone = new FakePanel();
   gone.evaluateResult = () => {};
   gone.locator = (selector) => {
-    if (selector === "body") throw new Error("frame detached");
+    if (selector === ".state-name") throw new Error("frame detached");
     return FakePanel.prototype.locator.call(gone, selector);
   };
   const disposed = await burst(ui, gone, 100);
@@ -608,11 +605,8 @@ test("the burst is refused when the host keeps an early value, and recovers", as
 test("the stress workflow runs load and actions, the burst, Clears and reopens", async () => {
   globalThis.requestAnimationFrame ??= (callback) =>
     setTimeout(() => callback(performance.now()), 2);
-  // A full first page of nodes, as the unfiltered panel shows after the load.
-  const page = Array.from({ length: 100 }, (_, i) => `route r${i} — GET`);
   const { ui, capture, http } = product({
     status: "Setu: Live",
-    panel: { nodes: page },
   });
   capture.evaluateResult = (arg) =>
     typeof arg === "number"
@@ -622,7 +616,8 @@ test("the stress workflow runs load and actions, the burst, Clears and reopens",
   const result = await stressWorkflow(ui, {
     http,
     loadRun: async () => {
-      for (let i = 0; i < 5; i++) await http("/items");
+      // A full first page, as the unfiltered panel shows after the load.
+      for (let i = 0; i < 100; i++) await http("/items");
       return { count: 5 };
     },
     hooks: {
@@ -644,7 +639,7 @@ test("the stress workflow runs load and actions, the burst, Clears and reopens",
   );
   assert.equal(ui.status, "Setu: Idle");
   // Records reappearing in a reopened panel are reported.
-  const stale = product({ status: "Setu: Live", panel: { nodes: page } });
+  const stale = product({ status: "Setu: Live" });
   stale.capture.evaluateResult = (arg) =>
     typeof arg === "number"
       ? (stale.capture.filter = "zz-no-match")
@@ -657,7 +652,10 @@ test("the stress workflow runs load and actions, the burst, Clears and reopens",
   stale.reopened = 0;
   const staleResult = await stressWorkflow(stale.ui, {
     http: stale.http,
-    loadRun: async () => ({}),
+    loadRun: async () => {
+      for (let i = 0; i < 100; i++) await stale.http("/items");
+      return {};
+    },
     hooks: { baseline: async () => {}, settle: async () => {} },
     actions: 1,
     paceMs: 1,
@@ -707,7 +705,7 @@ test("an occupied diagnostics port fails the launch with a Setu-TS message", asy
 test("approved hostile labels show as text and nothing they spell takes effect", async () => {
   const labels = ["<img src=x onerror=1>", "${globalThis.__setuHostile=1}"];
   const state = {
-    nodes: labels.map((label) => `route /labels/${label} — GET`),
+    rows: labels.map((label) => `GET\t/labels/${label}\t0\t0\t–`),
   };
   const clean = { hostile: null, images: 0, injected: 0 };
   const frame = (probe) => new FakePanel({ evaluate: () => probe });
@@ -716,7 +714,7 @@ test("approved hostile labels show as text and nothing they spell takes effect",
     ...clean,
   });
   await assert.rejects(
-    hostileLabels(frame(clean), { nodes: [] }, labels),
+    hostileLabels(frame(clean), { rows: [] }, labels),
     /does not show 2 approved hostile labels as text/,
   );
   for (const probe of [
@@ -747,7 +745,7 @@ test("approved hostile labels show as text and nothing they spell takes effect",
 test("a failed stress run stops its frame probe", async () => {
   globalThis.requestAnimationFrame ??= (callback) =>
     setTimeout(() => callback(performance.now()), 2);
-  // One node: the unfiltered first page never fills, so the run fails.
+  // One request: the unfiltered first page never fills, so the run fails.
   const { ui, capture, http } = product({ status: "Setu: Live" });
   capture.evaluateResult = () => ({ kind: "filter", ms: 1 });
   await assert.rejects(
@@ -796,7 +794,7 @@ test("a lost row click is repeated until the selection holds", async () => {
   await launchSelected(ui, fixture);
   capture.loseClicks = 2;
   const evidence = await inspectWorkflow(ui, http);
-  assert.equal(evidence.selected, true);
+  assert.deepEqual(evidence.selected, ["Request", "Handler"]);
   assert.equal(capture.loseClicks, 0);
 });
 

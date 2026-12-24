@@ -324,9 +324,9 @@ export function launchScope(text) {
     new RegExp(`^${label}: (.*)$`, "m").exec(text)?.[1] ?? null;
   return {
     title: /Launch (.+)\?/.exec(text)?.[1] ?? null,
-    directory: line("Directory"),
+    directory: line("Folder"),
     starts: line("Starts"),
-    instrumented: line("Instrumented"),
+    instrumented: line("Inspects"),
     runtime:
       line("Deno") !== null
         ? { kind: "deno", path: line("Deno") }
@@ -378,21 +378,36 @@ export async function inspectionFrame(page) {
   );
 }
 
-/** Text the panel currently shows: state, timeline and graph rows. */
+/** The rows of the panel's current tab; a request row reads "200 GET …". */
+const ROWS = "#view tbody tr";
+
+/** What the panel shows: state, the current tab's rows or nodes, losses. */
 export async function panelState(frame) {
-  const text = await frame.locator("body").innerText();
+  const state = (await frame.locator(".state-name").innerText()).trim();
+  const names = await frame.locator(".quality dt").allTextContents();
+  const values = await frame.locator(".quality dd").allTextContents();
   return {
-    state: /Application state: (\S+?)(?:;|\n|$)/.exec(text)?.[1] ?? null,
-    timeline: (
-      await frame
-        .locator("section:has(h2:text('Request timeline')) ol button")
-        .allInnerTexts()
-    ).map((t) => t.trim()),
-    nodes: (await frame.locator("ul.graph-list button").allInnerTexts()).map(
-      (t) => t.trim(),
+    state: state === "Not connected" ? null : state,
+    rows: (await frame.locator(ROWS).allInnerTexts()).map((t) => t.trim()),
+    nodes: (await frame.locator("#view .node").allInnerTexts()).map((t) =>
+      t.trim(),
     ),
-    quality: /Capture quality: ([^\n]*)/.exec(text)?.[1] ?? null,
+    // Read from the collapsed details, which render no inner text.
+    quality: names.map((name, i) => `${name}: ${values[i]}`).join("; "),
   };
+}
+
+/** Opens one of the panel's tabs. */
+export async function showTab(frame, name) {
+  const tab = frame.locator(`[data-tab=${name}]`);
+  await until(
+    async () => {
+      if ((await tab.getAttribute("aria-selected")) === "true") return true;
+      await tab.dispatchEvent("click");
+      return (await tab.getAttribute("aria-selected")) === "true";
+    },
+    { what: `the panel's ${name} tab` },
+  );
 }
 
 /** Buttons that never grant trust or proceed. */
@@ -586,10 +601,6 @@ export async function openInspection(page) {
   return inspectionFrame(page);
 }
 
-/** Request records in the timeline (the panel shows no path: labels are unapproved). */
-const itemsRows = (state) =>
-  state.timeline.filter((row) => /^request\//.test(row));
-
 /**
  * The first session's workflow (plan steps 3–5): request capture, graph,
  * filter and selection, Clear without rewinding the cursor, hide and reopen.
@@ -605,102 +616,83 @@ export async function inspectWorkflow(page, http, labels = []) {
     throw new Error("/items did not answer 200");
   let frame = await openInspection(page);
   let lastState;
-  let state = await until(
-    async () => {
-      const s = await panelState(frame);
-      lastState = s;
-      return itemsRows(s).length > 0 ? s : undefined;
-    },
-    { timeoutMs: timeouts.capture, what: "the /items record in the timeline" },
-  ).catch((error) => {
-    throw new Error(
-      `${error.message}; the panel showed ${JSON.stringify(lastState)}`,
-    );
-  });
-  if (state.nodes.length === 0)
-    throw new Error("The composition graph is empty");
+  /** Waits for a panel state that satisfies `accept`, or reports the last. */
+  const shown = (accept, what, timeoutMs) =>
+    until(
+      async () => {
+        lastState = await panelState(frame);
+        return accept(lastState) ? lastState : undefined;
+      },
+      { ...(timeoutMs && { timeoutMs }), what },
+    ).catch((error) => {
+      throw new Error(
+        `${error.message}; the panel showed ${JSON.stringify(lastState)}`,
+      );
+    });
+  let state = await shown(
+    (s) => s.rows.some((row) => /^200\t/.test(row)),
+    "the /items request",
+    timeouts.capture,
+  );
+  evidence.captured = { requests: state.rows.length, quality: state.quality };
+  await showTab(frame, "composition");
+  state = await panelState(frame);
+  if (state.nodes.length === 0) throw new Error("The composition is empty");
+  evidence.captured.nodes = state.nodes.length;
+  await showTab(frame, "routes");
+  state = await panelState(frame);
+  if (state.rows.length === 0) throw new Error("The route list is empty");
+  evidence.captured.routes = state.rows.length;
   if (labels.length)
     evidence.hostileLabels = await hostileLabels(frame, state, labels);
-  evidence.captured = {
-    nodes: state.nodes.length,
-    timeline: state.timeline.length,
-    quality: state.quality,
-  };
-  // Filter literally on the captured request's own operation id.
-  const term = /^\S+ (\S+?):/.exec(itemsRows(state)[0])?.[1];
-  if (!term)
-    throw new Error(
-      `Unrecognized timeline row ${JSON.stringify(itemsRows(state)[0])}`,
-    );
+  await showTab(frame, "requests");
+  // Filter literally: a pattern matches nothing, a shown route its own rows.
   const filter = frame.locator("input[type=search]");
+  await filter.fill(".*");
+  await shown((s) => s.rows.length === 0, "a filter that matches nothing");
+  await filter.fill("");
+  state = await shown((s) => s.rows.length > 0, "the cleared filter");
+  const term = state.rows.find((row) => /^200\t/.test(row))?.split("\t")[2];
+  if (!term)
+    throw new Error(`Unrecognized request row ${JSON.stringify(state.rows)}`);
   await filter.fill(term);
-  state = await until(
-    async () => {
-      const s = await panelState(frame);
-      lastState = s;
-      return s.timeline.length > 0 &&
-        s.timeline.every((row) => row.includes(term))
-        ? s
-        : undefined;
-    },
-    { what: "the literal filter" },
-  ).catch((error) => {
-    throw new Error(
-      `${error.message} (${term}); the panel showed ${JSON.stringify(lastState)}`,
-    );
-  });
-  evidence.filtered = { term, rows: state.timeline.length };
-  // A live render can replace the row under the click, and a host that
+  state = await shown(
+    (s) => s.rows.length > 0 && s.rows.every((row) => row.includes(term)),
+    `the literal filter (${term})`,
+  );
+  evidence.filtered = { term, rows: state.rows.length };
+  // A live render can move the row under the click, and a host that
   // re-renders often never lets the pointer's stability check pass (Cursor):
   // dispatch the click on the attached row, again until the selection holds.
-  await until(
+  evidence.selected = await until(
     async () => {
-      if ((await frame.locator("button.selected").count()) === 1) return true;
-      await frame
-        .locator("section:has(h2:text('Request timeline')) ol button")
-        .first()
-        .dispatchEvent("click");
-      return (await frame.locator("button.selected").count()) === 1;
+      if ((await frame.locator(`${ROWS}[aria-selected=true]`).count()) !== 1)
+        await frame.locator(ROWS).first().dispatchEvent("click");
+      // The request's own steps, so the pane shows what was selected.
+      const steps = await frame.locator(".pane .step-name").allInnerTexts();
+      return steps.includes("Handler") ? steps : undefined;
     },
-    { what: "a selected record" },
+    { what: "the selected request's steps" },
   );
-  evidence.selected = true;
   await filter.fill("");
   await frame
     .locator("button", { hasText: "Clear capture" })
     .dispatchEvent("click");
-  await until(async () => (await panelState(frame)).timeline.length === 0, {
-    what: "an empty timeline after Clear",
-  });
+  await shown((s) => s.rows.length === 0, "an empty list after Clear");
   if ((await http("/items")) !== 200)
     throw new Error("/items did not answer 200 after Clear");
-  state = await until(
-    async () => {
-      const s = await panelState(frame);
-      return itemsRows(s).length >= 1 ? s : undefined;
-    },
-    { what: "the post-Clear record" },
-  );
+  state = await shown((s) => s.rows.length > 0, "the post-Clear request");
   // The cursor was not rewound: only the request made after Clear is shown.
-  if (itemsRows(state).length !== 1)
-    throw new Error(`Clear restored ${itemsRows(state).length} /items records`);
-  evidence.afterClear = state.timeline.length;
-  const before = state.timeline;
+  if (state.rows.length !== 1)
+    throw new Error(`Clear restored ${state.rows.length - 1} requests`);
+  evidence.afterClear = state.rows.length;
+  const before = state.rows;
   await closeActiveEditor(page);
   frame = await openInspection(page);
-  state = await until(
-    async () => {
-      const s = await panelState(frame);
-      return s.state !== null ? s : undefined;
-    },
-    { what: "the reopened panel" },
-  );
-  if (
-    itemsRows(state).length > 1 ||
-    state.timeline.some((row) => !before.includes(row))
-  )
+  state = await shown((s) => s.state !== null, "the reopened panel");
+  if (state.rows.some((row) => !before.includes(row)))
     throw new Error("Reopening the panel restored records it had not shown");
-  evidence.reopened = state.timeline.length;
+  evidence.reopened = state.rows.length;
   return evidence;
 }
 
@@ -739,11 +731,11 @@ export async function restartWorkflow(page, fixture, http, occupy = null) {
     async () => {
       const s = await panelState(frame);
       // /ready polling and /items are both captured; the old capture cannot be.
-      return itemsRows(s).length >= 1 ? s : undefined;
+      return s.rows.length >= 1 ? s : undefined;
     },
     { what: "a fresh capture after relaunch" },
   );
-  evidence.relaunched = state.timeline.length;
+  evidence.relaunched = state.rows.length;
   await frame
     .locator("button", { hasText: "Stop application" })
     .dispatchEvent("click");
@@ -870,69 +862,47 @@ export async function nothingRestored(page) {
   return { activated: { projects: projects.length }, status };
 }
 
-/**
- * Filter terms that discriminate between timeline rows ("" clears), so a
- * render that satisfies one is the host's answer, not a coincidence. The
- * host matches "kind stage" with a space while a row shows "kind/stage", so
- * a term with a slash would match nothing.
- */
-/** The panel's nodes per page; the stress topology fills more than one. */
-export const STRESS_PAGE_NODES = 100;
+/** The panel's requests per page; the stress load fills more than one. */
+export const STRESS_PAGE_ROWS = 100;
 
-export const STRESS_TERMS = ["request", "middleware", "", "handler"];
+/** Filter terms, no two consecutive ones alike ("" clears the filter). */
+export const STRESS_TERMS = ["200", "failed", "", "route"];
 
-/**
- * Terms whose result always shows rows under streaming load: every request
- * records a request event, and "" clears the filter. For these an empty
- * timeline is not the answer (another term's result can be empty).
- */
-export const STRESS_TERMS_WITH_ROWS = new Set(["request", ""]);
+/** Tabs the measured actions rotate through, every STRESS_TAB_ACTIONS. */
+export const STRESS_TABS = ["requests", "composition", "routes"];
+export const STRESS_TAB_ACTIONS = 50;
 
 /**
  * One UI action measured inside the panel: from the input event to the
- * first re-render that shows its result, observed with a MutationObserver,
- * so the driver's own round trips are not counted. Every third action
- * selects a record (clearing the filter instead when no row is shown).
- * Returns { kind, ms }; 3000 ms means no satisfying render came in time.
+ * host's rendered answer, observed with a MutationObserver, so the driver's
+ * own round trips are not counted. The panel marks each finished render with
+ * its frame number and the filter it applied. Every third action selects a
+ * record (clearing the filter instead when none is shown). Returns
+ * { kind, ms }; 3000 ms means no satisfying render came in time.
  */
 export async function measuredAction(frame, index) {
-  const select = index % 3 === 2;
-  const term = STRESS_TERMS[index % STRESS_TERMS.length];
-  const withRows = STRESS_TERMS_WITH_ROWS.has(term);
   return frame.evaluate(
-    ({ select, term, withRows }) =>
+    ({ select, term, tab }) =>
       new Promise((resolve) => {
-        const timeline = () =>
-          [...document.querySelectorAll("section")].find(
-            (section) =>
-              section.querySelector("h2")?.textContent === "Request timeline",
-          );
-        const rows = () => [
-          ...(timeline()?.querySelectorAll("ol button") ?? []),
-        ];
-        const before = document.querySelector("h1");
-        let kind = select ? "select" : "filter";
-        let wanted = term;
+        const app = document.querySelector("#app");
+        const button = document.querySelector(`[data-tab=${tab}]`);
+        if (button.getAttribute("aria-selected") !== "true") button.click();
+        const row = document.querySelector("#view tbody tr, #view .node");
+        const before = app.dataset.frame;
+        const kind = select && row ? "select" : "filter";
+        const wanted = select ? "" : term;
         const started = performance.now();
-        if (select && rows().length > 0) rows()[0].click();
+        if (kind === "select") row.click();
         else {
-          if (select) {
-            kind = "filter";
-            wanted = "";
-            withRows = true;
-          }
           const input = document.querySelector("input[type=search]");
           input.value = wanted;
           input.dispatchEvent(new Event("input"));
         }
-        // Every host frame re-renders the panel (a new heading element).
         // A selection is answered by the host's next frame: under streaming
         // the clicked record may already be evicted, which the host ignores.
         const done = () =>
-          document.querySelector("h1") !== before &&
-          (kind === "select" ||
-            ((!withRows || rows().length > 0) &&
-              rows().every((row) => row.textContent.includes(wanted))));
+          app.dataset.frame !== before &&
+          (kind === "select" || app.dataset.filter === wanted);
         let observer;
         const finish = (ms) => {
           observer?.disconnect();
@@ -943,21 +913,22 @@ export async function measuredAction(frame, index) {
         observer = new MutationObserver(() => {
           if (done()) finish(performance.now() - started);
         });
-        observer.observe(document.body, {
-          subtree: true,
-          childList: true,
-          attributes: true,
-          characterData: true,
-        });
+        observer.observe(app, { attributes: true });
       }),
-    { select, term, withRows },
+    {
+      select: index % 3 === 2,
+      term: STRESS_TERMS[index % STRESS_TERMS.length],
+      tab: STRESS_TABS[
+        Math.floor(index / STRESS_TAB_ACTIONS) % STRESS_TABS.length
+      ],
+    },
   );
 }
 
 /**
  * The 100-message burst: synchronous input events whose last clears the
  * filter. Under the panel's message budget the host applies an early one, so
- * the timeline stays empty although the box is clear; a single later change
+ * the list stays empty although the box is clear; a single later change
  * recovers it. A panel disposed by the burst counts as refused and is reopened.
  */
 export async function burst(page, frame, count = 100) {
@@ -972,7 +943,7 @@ export async function burst(page, frame, count = 100) {
   let panelDisposed = false;
   let rows = null;
   try {
-    rows = (await panelState(frame)).timeline.length;
+    rows = (await panelState(frame)).rows.length;
   } catch {
     panelDisposed = true;
   }
@@ -983,7 +954,7 @@ export async function burst(page, frame, count = 100) {
   await sleep(timeouts.refresh);
   await current.locator("input[type=search]").fill("");
   const recovered = await until(
-    async () => (await panelState(current)).timeline.length > 0,
+    async () => (await panelState(current)).rows.length > 0,
     {
       what: "the panel's recovery after the burst",
     },
@@ -1072,14 +1043,15 @@ async function stressRun(
     if (rest > 0) await sleep(rest);
   }
   const loaded = await loading;
+  await showTab(frame, "requests");
   await frame.locator("input[type=search]").fill("");
   // Read only once the host has answered the cleared filter: a full first
-  // page of nodes, not the last filter's (review F5).
+  // page of requests, not the last filter's (review F5).
   const quality = (
     await until(
       async () => {
         const s = await panelState(frame);
-        return s.nodes.length >= STRESS_PAGE_NODES ? s : undefined;
+        return s.rows.length >= STRESS_PAGE_ROWS ? s : undefined;
       },
       { what: "the unfiltered panel after the load" },
     )
@@ -1090,7 +1062,7 @@ async function stressRun(
     await frame
       .locator("button", { hasText: "Clear capture" })
       .dispatchEvent("click");
-    await until(async () => (await panelState(frame)).timeline.length === 0, {
+    await until(async () => (await panelState(frame)).rows.length === 0, {
       what: `Clear cycle ${cycle + 1}`,
     });
   }
@@ -1098,7 +1070,7 @@ async function stressRun(
   for (let cycle = 0; cycle < reopens; cycle++) {
     await closeActiveEditor(page);
     frame = await openInspection(page);
-    if ((await until(async () => panelState(frame))).timeline.length > 0)
+    if ((await until(async () => panelState(frame))).rows.length > 0)
       staleAfterClear = true;
   }
   const frames = await page.evaluate(() => {
@@ -1180,12 +1152,12 @@ export async function occupiedLaunch(page, fixture, occupy) {
 }
 
 /**
- * The approved hostile labels (S12): each is shown in the graph as literal
+ * The approved hostile labels (S12): each is shown as a route, as literal
  * text, nothing they spell ran, and the panel holds no image or injected script.
  */
 export async function hostileLabels(frame, state, labels) {
   const missing = labels.filter(
-    (label) => !state.nodes.some((node) => node.includes(label)),
+    (label) => !state.rows.some((row) => row.includes(label)),
   );
   if (missing.length)
     throw new Error(

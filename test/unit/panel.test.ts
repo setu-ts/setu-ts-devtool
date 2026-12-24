@@ -295,3 +295,55 @@ test("panel fails closed when non-page frame metadata exceeds its byte budget", 
   await delay(10);
   assert.equal(panel.closed, true);
 });
+
+test("panel byte-trims the selected record last and forgets one it cannot show", async () => {
+  const value = session();
+  const long = "x".repeat(3000);
+  value.value.displayCapture.snapshot = {
+    version: 1,
+    instanceId: "instance",
+    state: "running",
+    failureCode: null,
+    nodes: [
+      { id: "p1", kind: "plugin" },
+      ...Array.from({ length: 100 }, (_, index) => ({
+        id: `r${index}${long}`,
+        kind: "route" as const,
+      })),
+    ],
+    edges: Array.from({ length: 200 }, () => ({
+      from: "p1",
+      to: long,
+      kind: "owns" as const,
+    })),
+    truncated: false,
+    droppedEvents: 0,
+  };
+  const panel = new InspectionPanel(context(), value.value);
+  const index = editor.panels.length - 1;
+  const fake = editor.panels[index]!;
+  fake.receive({ kind: "ready", version: 1, generation: "" });
+  const first = await frame(index);
+  fake.receive({
+    kind: "select",
+    version: 1,
+    generation: first.generation,
+    id: "p1",
+  });
+  fake.receive({
+    kind: "acknowledge",
+    version: 1,
+    generation: first.generation,
+    frame: first.frame,
+  });
+  await delay(550);
+  const message = fake.messages.at(-1) as {
+    selected: string | null;
+    model: { routes: unknown[]; components: unknown[]; detail: unknown };
+  };
+  assert.ok(Buffer.byteLength(JSON.stringify(message)) <= 256 * 1024);
+  assert.equal(message.model.routes.length, 0);
+  assert.equal(message.model.detail, null);
+  assert.equal(message.selected, null);
+  panel.dispose();
+});

@@ -79,10 +79,15 @@ export function activate(context: vscode.ExtensionContext): {
       getTreeItem: (row) => {
         const item = new vscode.TreeItem(row.label);
         if (row.project) {
+          const runtime = row.project.runtime === "node" ? "Node" : "Deno";
           item.description =
             row.project.task === "candidate"
-              ? "Dev task found · launch preflight pending"
-              : "Dev task missing";
+              ? runtime
+              : `${runtime}, no dev ${row.project.runtime === "node" ? "script" : "task"}`;
+          item.tooltip =
+            row.project.task === "candidate"
+              ? row.project.root
+              : `${row.project.root}\nRun "setu devtool enable${row.project.member === null ? "" : ` ${row.project.member}`}" there to prepare it.`;
           item.command = {
             command: "setuDevtool.select",
             title: "Select project",
@@ -212,8 +217,7 @@ export function activate(context: vscode.ExtensionContext): {
           project = projects.find((p) => p.id === id);
         if (!project) return;
         selected = project.id;
-        tree.message =
-          "Project selected. Use Setu-TS: Launch to review and start it.";
+        tree.message = `${project.label} is selected. Run Setu-TS: Launch to review and start it.`;
       },
     ),
     tree.onDidChangeVisibility((event) => {

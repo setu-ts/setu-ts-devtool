@@ -17,6 +17,9 @@ class Locator {
   async allInnerTexts() {
     return this.resolve().map((element) => element.text);
   }
+  async allTextContents() {
+    return this.allInnerTexts();
+  }
   async innerText() {
     const [element] = this.resolve();
     if (!element) throw new Error("locator.innerText: no element");
@@ -260,32 +263,50 @@ export class FakeWorkbench {
   }
 }
 
-/** The inspection panel's frame: timeline rows, graph nodes, a filter. */
+/** The inspection panel's frame: tabs, their rows or nodes, a filter. */
 export class FakePanel {
   constructor({
-    state = "running",
-    nodes = ["route r1 — GET"],
+    state = "Running",
+    nodes = ["config"],
+    routes = ["GET\tRoute r1\t1\t0\t2 ms"],
     onButton = {},
     evaluate,
   } = {}) {
     this.state = state;
     this.nodes = nodes;
+    this.routes = routes;
+    this.tab = "requests";
     this.rows = [];
     this.filter = "";
-    this.selected = null;
+    this.selected = false;
+    this.steps = ["Request", "Handler"];
     this.onButton = onButton;
     this.evaluateResult = evaluate;
   }
   request(operation) {
-    this.rows.push(
-      `request/handler ${operation}: ok; duration 1`,
-      `middleware/before ${operation}: ok; duration 0`,
-    );
+    this.rows.push(`200\tGET\tRoute r1\t${operation} s\t2 ms`);
   }
   shown() {
-    return this.rows.filter((row) => row.includes(this.filter));
+    const rows = { requests: this.rows, routes: this.routes }[this.tab] ?? [];
+    return rows.filter((row) => row.includes(this.filter));
   }
   locator(selector, options = {}) {
+    const texts = (values) =>
+      new Locator(() => values().map((text) => ({ text })));
+    const tab = /^\[data-tab=(\w+)\]$/.exec(selector)?.[1];
+    if (tab)
+      return new Locator(
+        () => [
+          {
+            text: tab,
+            click: () => {
+              if (this.loseClicks > 0) this.loseClicks--;
+              else this.tab = tab;
+            },
+          },
+        ],
+        { attribute: () => String(this.tab === tab) },
+      );
     switch (selector) {
       case "h1":
         return new Locator(() =>
@@ -293,33 +314,33 @@ export class FakePanel {
             ? [{ text: "Setu-TS Inspection" }]
             : [],
         );
-      case "body":
-        return new Locator(() => [
-          {
-            text: `Setu-TS Inspection\nApplication state: ${this.state}\nCapture quality: framework loss 0.\n`,
-          },
-        ]);
-      case "section:has(h2:text('Request timeline')) ol button":
+      case ".state-name":
+        return texts(() => [this.state]);
+      case ".quality dt":
+        return texts(() => ["Lost before they were read"]);
+      case ".quality dd":
+        return texts(() => ["0"]);
+      case "#view tbody tr":
         return new Locator(() =>
-          this.shown().map((text, index) => ({
+          this.shown().map((text) => ({
             text,
-            // A live render can replace the row under a click (loseClicks).
+            // A live render can move the row under a click (loseClicks).
             click: async () => {
               if (this.loseClicks > 0) this.loseClicks--;
-              else this.selected = index;
+              else this.selected = true;
             },
           })),
         );
-      case "ul.graph-list button":
-        return new Locator(() => this.nodes.map((text) => ({ text })));
+      case "#view tbody tr[aria-selected=true]":
+        return texts(() => (this.selected ? ["selected"] : []));
+      case "#view .node":
+        return texts(() => (this.tab === "composition" ? this.nodes : []));
+      case ".pane .step-name":
+        return texts(() => (this.selected ? this.steps : []));
       case "input[type=search]":
         return new Locator(() => [{ text: "" }], {
           fill: async (value) => (this.filter = value),
         });
-      case "button.selected":
-        return new Locator(() =>
-          this.selected === null ? [] : [{ text: "selected" }],
-        );
       case "button":
         return new Locator(() =>
           Object.keys(this.onButton)

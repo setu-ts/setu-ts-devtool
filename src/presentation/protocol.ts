@@ -25,7 +25,7 @@ export interface FilterRequest extends Header {
 }
 export interface TopicRequest extends Header {
   readonly kind: "documentation";
-  readonly topic: "architecture" | "security" | "framework-contract";
+  readonly topic: "architecture" | "security" | "framework-contract" | "names";
 }
 export interface ActionRequest extends Header {
   readonly kind: "clear" | "stop";
@@ -138,7 +138,8 @@ export function request(
       return exact(raw, ["kind", "version", "generation", "topic"]) &&
         (raw.topic === "architecture" ||
           raw.topic === "security" ||
-          raw.topic === "framework-contract")
+          raw.topic === "framework-contract" ||
+          raw.topic === "names")
         ? { kind: "documentation", version: 1, generation, topic: raw.topic }
         : undefined;
     default:

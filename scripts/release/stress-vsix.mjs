@@ -175,21 +175,26 @@ export function meanBetween(values, from, to) {
     : null;
 }
 
-/** The panel's capture-quality line, as numbers. */
+/** The panel's names for what it lost or left out (webview/main.ts). */
+export const QUALITY_LABELS = {
+  frameworkLost: "Lost before they were read",
+  collectorDropped: "Dropped by the application",
+  hostEvicted: "Dropped here to make room",
+  snapshotTruncated: "Composition cut short",
+  clippedNodes: "Components and routes on other pages",
+  clippedEdges: "Relationships not drawn",
+  clippedEvents: "Requests and steps on other pages",
+};
+
+/** The panel's capture-quality details, as numbers. */
 export function parseQuality(text) {
-  const number = (label) => {
-    const match = new RegExp(`${label} (\\d+)`).exec(text ?? "");
-    return match ? Number(match[1]) : null;
-  };
-  return {
-    frameworkLost: number("framework loss"),
-    collectorDropped: number("collector drops"),
-    hostEvicted: number("host evictions"),
-    snapshotTruncated: /snapshot truncated yes/.test(text ?? ""),
-    clippedNodes: number("clipped nodes"),
-    clippedEdges: number("clipped relationships"),
-    clippedEvents: number("clipped timeline records"),
-  };
+  return Object.fromEntries(
+    Object.entries(QUALITY_LABELS).map(([key, label]) => {
+      const value = new RegExp(`${label}: (\\w+)`).exec(text ?? "")?.[1];
+      if (key === "snapshotTruncated") return [key, value === "yes"];
+      return [key, value === undefined ? null : Number(value)];
+    }),
+  );
 }
 
 /**
@@ -235,7 +240,7 @@ export function evaluateStress(measure, limits = LIMITS) {
     ["hostEvicted", "host eviction"],
     ["clippedNodes", "clipped node"],
     ["clippedEdges", "clipped relationship"],
-    ["clippedEvents", "clipped timeline record"],
+    ["clippedEvents", "request beyond the page"],
   ])
     if (!(quality[key] > 0)) problems.push(`no ${label} was shown under load`);
   if (!quality.snapshotTruncated)

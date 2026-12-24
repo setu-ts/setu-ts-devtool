@@ -86,7 +86,9 @@ export function connectCommands(
         let port = project.diagnosticsPort;
         if (project.member === null) {
           const answer = await vscode.window.showInputBox({
-            title: "Diagnostics port (4919 is the scaffold default)",
+            title: "Diagnostics port",
+            prompt:
+              "The port in the project's main.dev.ts. The Setu-TS CLI writes 4919 unless you chose another.",
             value: "4919",
             validateInput: (text) =>
               /^\d+$/.test(text) &&
@@ -121,7 +123,7 @@ export function connectCommands(
           `Launch ${project.label}?`,
           {
             modal: true,
-            detail: `Directory: ${descriptor.root}\nStarts: ${descriptor.members.join(", ")}\nInstrumented: ${project.label}\n${runtimeLine}\nDiagnostics port: ${port}\nThe session renews automatically while the application allows it. Stop terminates all started members. Application output is not captured.`,
+            detail: `Folder: ${descriptor.root}\nStarts: ${descriptor.members.join(", ")}\nInspects: ${project.label}\n${runtimeLine}\nDiagnostics port: ${port}\n\nStop ends everything this launch starts. The connection renews itself for as long as the application allows. Application output is not captured.`,
           },
           "Launch",
         );

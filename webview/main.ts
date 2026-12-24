@@ -1,3 +1,15 @@
+import type {
+  CaptureQuality,
+  DisplayModel,
+  DisplayRequest,
+  DisplayRoute,
+} from "../src/model/presentation";
+import { requestRoute } from "../src/model/names";
+import { composition } from "./composition";
+import { detail, startup, statusTone } from "./detail";
+import { button, el, Table } from "./dom";
+import { duration, routeName, stateName } from "./text";
+
 interface Frame {
   readonly kind: "frame";
   readonly version: 1;
@@ -6,335 +18,474 @@ interface Frame {
   readonly revision: number;
   readonly selected: string | null;
   readonly sample: boolean;
-  readonly model: {
-    readonly state: string | null;
-    readonly failureCode: string | null;
-    readonly nodes: readonly {
-      readonly id: string;
-      readonly kind: string;
-      readonly label: string | null;
-      readonly detail: string | null;
-      readonly registered: boolean | null;
-    }[];
-    readonly edges: readonly {
-      readonly from: string;
-      readonly to: string;
-      readonly kind: string;
-    }[];
-    readonly events: readonly {
-      readonly id: string;
-      readonly sequence: number;
-      readonly operationId: string;
-      readonly parentOperationId: string | null;
-      readonly kind: string;
-      readonly stage: string;
-      readonly nodeId: string | null;
-      readonly outcome: string;
-      readonly atMs: number | null;
-      readonly durationMs: number | null;
-      readonly statusCode: number | null;
-      readonly unresolvedParent: boolean;
-      readonly unresolvedNode: boolean;
-    }[];
-    readonly quality: {
-      readonly frameworkLost: number;
-      readonly collectorDropped: number;
-      readonly hostEvicted: number;
-      readonly snapshotTruncated: boolean;
-      readonly clippedNodes: number;
-      readonly clippedEdges: number;
-      readonly clippedEvents: number;
-    };
-    readonly page: {
-      readonly filter: string;
-      readonly node: number;
-      readonly nodes: number;
-      readonly event: number;
-      readonly events: number;
-    };
-  };
+  readonly model: DisplayModel;
 }
+type Topic = "architecture" | "security" | "framework-contract" | "names";
+type Tab = "requests" | "composition" | "routes" | "startup";
+
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
 const vscode = acquireVsCodeApi();
 const applicationRoot = document.getElementById("app");
 if (!applicationRoot) throw new Error("Missing application root");
 const app: HTMLElement = applicationRoot;
-let generation = "";
-let filterText = "";
-let pendingFilter = false;
-let filterInput: HTMLInputElement | undefined;
 
-function element(name: string, text?: string): HTMLElement {
-  const value = document.createElement(name);
-  if (text !== undefined) value.textContent = text;
-  return value;
-}
-function svgElement(name: string): SVGElement {
-  return document.createElementNS("http://www.w3.org/2000/svg", name);
-}
-function action(
-  kind: "clear" | "stop" | "documentation",
-  extra: Record<string, unknown> = {},
-): void {
+let generation = "";
+let frame: Frame | undefined;
+let tab: Tab = "requests";
+/** Each tab keeps its own filter; the host holds the shown tab's. */
+const filters: Record<Tab, string> = {
+  requests: "",
+  composition: "",
+  routes: "",
+  startup: "",
+};
+let pendingFilter = false;
+/** The tab whose list a selection came from; its pane shows there only. */
+const HOME = {
+  request: "requests",
+  node: "composition",
+  route: "routes",
+} as const;
+
+const send = (kind: string, extra: Record<string, unknown> = {}): void =>
   vscode.postMessage({ kind, version: 1, generation, ...extra });
-}
-function select(id: string): void {
-  vscode.postMessage({ kind: "select", version: 1, generation, id });
-}
-function documentation(
-  topic: "architecture" | "security" | "framework-contract",
-): void {
-  action("documentation", { topic });
-}
-function filter(nodePage: number, eventPage: number): void {
+const select = (id: string | null): void => send("select", { id });
+const documentation = (topic: Topic): void => send("documentation", { topic });
+function filter(eventPage: number, nodePage: number): void {
   pendingFilter = true;
-  vscode.postMessage({
-    kind: "filter",
-    version: 1,
-    generation,
-    text: filterText,
-    eventPage,
-    nodePage,
+  send("filter", { text: filters[tab], eventPage, nodePage });
+}
+
+const cell = (className: string, text: string): HTMLElement =>
+  el("td", className, text);
+
+/** A fixed scale, so a bar never changes once drawn: 0.1 ms to 10 s. */
+function scaleBar(value: DisplayRequest): HTMLElement {
+  const holder = el("td", "scale");
+  if (value.durationMs !== null) {
+    const share = Math.log10(Math.max(value.durationMs, 0.1) / 0.1) / 5;
+    const fill = el("i", value.failed ? "bad" : "request");
+    fill.style.width = `${Math.min(100, Math.max(1, share * 100))}%`;
+    holder.append(fill);
+  }
+  return holder;
+}
+const requests = new Table<DisplayRequest>(
+  "Requests, newest first",
+  [
+    { title: "Status", className: "status" },
+    { title: "Method", className: "method" },
+    { title: "Route" },
+    {
+      title: "Started",
+      className: "number started",
+      hint: "Time since the application started",
+    },
+    { title: "Duration", className: "number" },
+    {
+      title: "Log scale",
+      className: "scale",
+      hint: "Duration on a logarithmic scale from 0.1 ms to 10 s",
+    },
+  ],
+  (value) => {
+    const route = cell(
+      value.route === null ? "muted" : "mono",
+      requestRoute(value),
+    );
+    route.title = requestRoute(value);
+    return [
+      cell(
+        `mono status ${statusTone(value.status, value.failed)}`,
+        value.status === null ? "–" : String(value.status),
+      ),
+      cell("mono method", value.method ?? "–"),
+      route,
+      cell("number muted started", duration(value.atMs)),
+      cell("number", duration(value.durationMs)),
+      scaleBar(value),
+    ];
+  },
+  select,
+);
+const routes = new Table<DisplayRoute>(
+  "Routes",
+  [
+    { title: "Method", className: "method" },
+    { title: "Route" },
+    { title: "Requests", className: "number" },
+    { title: "Failed", className: "number" },
+    { title: "Slowest", className: "number" },
+  ],
+  (value) => {
+    const name = cell(
+      value.label === null ? "muted" : "mono",
+      routeName(value),
+    );
+    name.title = routeName(value);
+    return [
+      cell("mono method", value.method ?? "–"),
+      name,
+      cell(value.requests ? "number" : "number muted", String(value.requests)),
+      cell(value.failed ? "number bad" : "number muted", String(value.failed)),
+      cell("number", duration(value.slowestMs)),
+    ];
+  },
+  select,
+);
+
+// The page is built once; frames only change what they carry.
+const sample = el("p", "sample", "Sample data, not a live application");
+const dot = el("span", "dot");
+const state = el("span", "state-name");
+const status = el("span", "state");
+status.setAttribute("role", "status");
+status.append(dot, state);
+const counts = el("span", "muted counts");
+const bar = el("header", "bar");
+bar.append(
+  status,
+  counts,
+  el("span", "grow"),
+  button("Clear capture", "action", () => send("clear")),
+  button("Stop application", "action", () => send("stop")),
+);
+
+const input = el("input") as HTMLInputElement;
+input.type = "search";
+input.addEventListener("input", () => {
+  filters[tab] = input.value;
+  filter(0, 0);
+});
+const TABS: readonly (readonly [Tab, string])[] = [
+  ["requests", "Requests"],
+  ["composition", "Composition"],
+  ["routes", "Routes"],
+  ["startup", "Startup"],
+];
+const tabButtons = TABS.map(([name, title], index) => {
+  const value = button("", "tab", () => show(name));
+  value.setAttribute("role", "tab");
+  value.setAttribute("aria-controls", "view");
+  value.dataset.tab = name;
+  value.append(el("span", "", title), el("span", "count"));
+  value.addEventListener("keydown", (event) => {
+    const step =
+      event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    const next = (index + step + TABS.length) % TABS.length;
+    show(TABS[next]![0]);
+    tabButtons[next]!.focus();
   });
+  return value;
+});
+const tabs = el("div", "tabs");
+const tabList = el("div", "tab-list");
+tabList.setAttribute("role", "tablist");
+tabList.append(...tabButtons);
+tabs.append(tabList, el("span", "grow"), input);
+
+const view = el("section", "view");
+view.id = "view";
+view.setAttribute("role", "tabpanel");
+const pane = el("aside", "pane");
+pane.setAttribute("aria-label", "Details");
+const body = el("div", "body");
+body.append(view, pane);
+
+const quality = el("details", "quality");
+const qualityTitle = el("summary");
+const qualityList = el("dl");
+quality.append(qualityTitle, qualityList);
+const footer = el("footer", "foot");
+footer.append(
+  quality,
+  el("span", "grow"),
+  button("Architecture", "link", () => documentation("architecture")),
+  button("Security", "link", () => documentation("security")),
+  button("Diagnostics contract", "link", () =>
+    documentation("framework-contract"),
+  ),
+);
+app.append(
+  el("h1", "hidden", "Setu-TS Inspection"),
+  sample,
+  bar,
+  tabs,
+  body,
+  footer,
+);
+
+function show(next: Tab): void {
+  if (tab === next) return;
+  tab = next;
+  if (!frame) return;
+  // Each list starts at its first page, with the filter it was left with.
+  const { component, route, request, filter: current } = frame.model.page;
+  if (filters[tab] !== current) filter(0, 0);
+  else if (component > 0 || route > 0) filter(request, 0);
+  render(frame);
 }
-function graph(
-  nodes: Frame["model"]["nodes"],
-  edges: Frame["model"]["edges"],
-): SVGElement {
-  const columns = Math.max(1, Math.ceil(Math.sqrt(nodes.length)));
-  const width = 640;
-  const height = Math.max(100, Math.ceil(nodes.length / columns) * 86 + 24);
-  const view = svgElement("svg");
-  view.setAttribute("class", "topology");
-  view.setAttribute("viewBox", `0 0 ${width} ${height}`);
-  view.setAttribute("role", "img");
-  view.setAttribute(
-    "aria-label",
-    "Visual composition topology; the accessible node list follows.",
-  );
-  const positions = new Map<string, readonly [number, number]>();
-  for (const [index, node] of nodes.entries())
-    positions.set(node.id, [
-      32 + (index % columns) * (width / columns),
-      32 + Math.floor(index / columns) * 86,
-    ]);
-  for (const edge of edges) {
-    const from = positions.get(edge.from);
-    const to = positions.get(edge.to);
-    if (!from || !to) continue;
-    const line = svgElement("line");
-    line.setAttribute("x1", String(from[0] + 80));
-    line.setAttribute("y1", String(from[1] + 24));
-    line.setAttribute("x2", String(to[0]));
-    line.setAttribute("y2", String(to[1] + 24));
-    line.setAttribute("class", "edge");
-    view.append(line);
-  }
-  for (const node of nodes) {
-    const position = positions.get(node.id)!;
-    const group = svgElement("g");
-    const box = svgElement("rect");
-    box.setAttribute("x", String(position[0]));
-    box.setAttribute("y", String(position[1]));
-    box.setAttribute("width", "160");
-    box.setAttribute("height", "48");
-    box.setAttribute("rx", "4");
-    box.setAttribute("class", "node");
-    const label = svgElement("text");
-    label.setAttribute("x", String(position[0] + 8));
-    label.setAttribute("y", String(position[1] + 20));
-    label.setAttribute("class", "node-label");
-    label.textContent = `${node.kind}: ${node.label ?? node.id}`;
-    group.append(box, label);
-    view.append(group);
-  }
-  return view;
-}
+
 function pager(
-  label: string,
   current: number,
-  total: number,
-  navigate: (page: number) => void,
-): HTMLElement {
-  const controls = element("div");
-  controls.className = "pager";
-  const previous = element("button", "Previous") as HTMLButtonElement;
-  previous.type = "button";
+  pages: number,
+  go: (page: number) => void,
+): readonly HTMLElement[] {
+  if (pages < 2) return [];
+  const row = el("nav", "pager");
+  row.setAttribute("aria-label", "Pages");
+  const previous = button("Previous", "action", () => go(current - 1));
   previous.disabled = current === 0;
-  previous.addEventListener("click", () => navigate(current - 1));
-  const next = element("button", "Next") as HTMLButtonElement;
-  next.type = "button";
-  next.disabled = current + 1 >= total;
-  next.addEventListener("click", () => navigate(current + 1));
-  controls.append(
+  const next = button("Next", "action", () => go(current + 1));
+  next.disabled = current + 1 >= pages;
+  row.append(
     previous,
-    element("span", `${label} ${current + 1} of ${total}`),
+    el("span", "muted", `Page ${current + 1} of ${pages}`),
     next,
   );
-  return controls;
+  return [row];
 }
-function details(frame: Frame): HTMLElement {
-  const section = element("section");
-  section.append(element("h2", "Selected record"));
-  const node = frame.model.nodes.find((value) => value.id === frame.selected);
-  if (node) {
-    section.append(
-      element(
-        "p",
-        `${node.kind} ${node.label ?? node.id}; detail ${node.detail ?? "unknown"}; registered ${node.registered === null ? "unknown" : String(node.registered)}`,
-      ),
-    );
-    return section;
-  }
-  const event = frame.model.events.find((value) => value.id === frame.selected);
-  section.append(
-    element(
-      "p",
-      event
-        ? `${event.kind}/${event.stage}; operation ${event.operationId}; parent ${event.parentOperationId ?? "none"}; node ${event.nodeId ?? "none"}; outcome ${event.outcome}; started ${event.atMs ?? "unknown"}; duration ${event.durationMs ?? "unknown"}; status ${event.statusCode ?? "unknown"}`
-        : "Select a graph node or timeline record for its bounded details.",
+function namesHint(count: number): readonly HTMLElement[] {
+  if (count === 0) return [];
+  const row = el("p", "hint");
+  row.append(
+    el(
+      "span",
+      "",
+      `${count === 1 ? "1 name is" : `${count} names are`} hidden until the application approves ${count === 1 ? "it" : "them"}. `,
     ),
+    button("How to show names", "link", () => documentation("names")),
   );
-  return section;
+  return [row];
 }
-function render(frame: Frame): void {
-  const restoreFilterFocus =
-    filterInput !== undefined && document.activeElement === filterInput;
-  generation = frame.generation;
-  if (!pendingFilter || frame.model.page.filter === filterText) {
-    filterText = frame.model.page.filter;
+function empty(title: string, text: string): readonly HTMLElement[] {
+  const value = el("div", "empty");
+  value.append(el("p", "empty-title", title), el("p", "muted", text));
+  return [value];
+}
+function nothing(model: DisplayModel, title: string, text: string) {
+  if (model.state === null)
+    return empty(
+      "No application is connected",
+      "Run Setu-TS: Launch to start one.",
+    );
+  return model.page.filter
+    ? empty(
+        `Nothing matches “${model.page.filter}”`,
+        "Change the filter above.",
+      )
+    : empty(title, text);
+}
+
+/** What the current tab shows around its own content. */
+function content(model: DisplayModel, selected: string | null) {
+  const { page, totals } = model;
+  if (tab === "requests") {
+    requests.update(model.requests, selected);
+    return model.requests.length
+      ? [
+          ...namesHint(
+            model.requests.some(
+              (value) => value.routeId !== null && value.route === null,
+            )
+              ? totals.unnamedRoutes
+              : 0,
+          ),
+          requests.element,
+          ...pager(page.request, page.requests, (next) =>
+            filter(next, Math.max(page.component, page.route)),
+          ),
+        ]
+      : nothing(
+          model,
+          "No requests yet",
+          "Send a request to your application and it appears here.",
+        );
+  }
+  if (tab === "routes") {
+    routes.update(model.routes, selected);
+    return model.routes.length
+      ? [
+          ...namesHint(totals.unnamedRoutes),
+          routes.element,
+          ...pager(page.route, page.routes, (next) =>
+            filter(page.request, next),
+          ),
+        ]
+      : nothing(model, "No routes", "The application registered no routes.");
+  }
+  if (tab === "composition")
+    return model.components.length
+      ? [
+          ...namesHint(totals.unnamedComponents),
+          ...composition(model, selected, select),
+          ...pager(page.component, page.components, (next) =>
+            filter(page.request, next),
+          ),
+        ]
+      : nothing(
+          model,
+          "No components",
+          "The application reported no plugins or capabilities.",
+        );
+  return model.startup.length
+    ? startup(model.startup)
+    : model.state === null
+      ? nothing(model, "", "")
+      : empty(
+          "No startup steps",
+          "They were cleared, or dropped to make room for newer records.",
+        );
+}
+
+/** The part of the model a tab draws: unchanged parts are left alone. */
+function drawn(value: Frame): string {
+  const { model, selected } = value;
+  const parts: Record<Tab, unknown> = {
+    requests: [model.requests, model.totals.unnamedRoutes],
+    routes: [model.routes, model.totals.unnamedRoutes],
+    composition: [
+      model.components,
+      model.edges,
+      model.totals.unnamedComponents,
+    ],
+    startup: model.startup,
+  };
+  return JSON.stringify([
+    tab,
+    parts[tab],
+    model.page,
+    model.state === null,
+    tab === "startup" ? null : selected,
+  ]);
+}
+let lastView = "";
+let lastTab: Tab | undefined;
+let lastPane = "";
+let lastQuality = "";
+
+const LOSSES: readonly (readonly [keyof CaptureQuality, string])[] = [
+  ["frameworkLost", "Lost before they were read"],
+  ["collectorDropped", "Dropped by the application"],
+  ["hostEvicted", "Dropped here to make room"],
+  ["unfinished", "Requests without an end record"],
+  ["snapshotTruncated", "Composition cut short"],
+  ["clippedNodes", "Components and routes on other pages"],
+  ["clippedEdges", "Relationships not drawn"],
+  ["clippedEvents", "Requests and steps on other pages"],
+];
+function renderQuality(value: CaptureQuality): void {
+  const key = JSON.stringify(value);
+  if (key === lastQuality) return;
+  lastQuality = key;
+  const lost = value.frameworkLost + value.collectorDropped + value.hostEvicted;
+  qualityTitle.textContent = lost
+    ? `${lost} ${lost === 1 ? "record" : "records"} lost`
+    : value.snapshotTruncated
+      ? "Composition incomplete"
+      : "No records lost";
+  quality.className =
+    lost || value.snapshotTruncated ? "quality warn" : "quality";
+  qualityList.replaceChildren(
+    ...LOSSES.flatMap(([name, title]) => {
+      const amount = value[name];
+      const text = el(
+        "dd",
+        "",
+        typeof amount === "boolean" ? (amount ? "yes" : "no") : String(amount),
+      );
+      text.dataset.quality = name;
+      return [el("dt", "", title), text];
+    }),
+  );
+}
+
+function render(value: Frame): void {
+  const { model, selected } = value;
+  if (!pendingFilter || model.page.filter === filters[tab]) {
+    filters[tab] = model.page.filter;
     pendingFilter = false;
   }
-  app.replaceChildren();
-  app.append(element("h1", "Setu-TS Inspection"));
-  if (frame.sample) {
-    const sample = element("p", "Sample data — no live connection");
-    sample.className = "sample";
-    app.append(sample);
-  }
-  app.append(
-    element(
-      "p",
-      `Application state: ${frame.model.state ?? "unknown"}${frame.model.failureCode ? `; failure ${frame.model.failureCode}` : ""}`,
-    ),
-  );
-  const controls = element("div");
-  controls.className = "controls";
-  for (const [label, kind] of [
-    ["Clear capture", "clear"],
-    ["Stop application", "stop"],
-  ] as const) {
-    const button = element("button", label) as HTMLButtonElement;
-    button.type = "button";
-    button.addEventListener("click", () => action(kind));
-    controls.append(button);
-  }
-  const input = element("input") as HTMLInputElement;
-  filterInput = input;
-  input.type = "search";
-  input.value = filterText;
-  input.placeholder = "Filter graph and timeline";
-  input.setAttribute("aria-label", "Filter graph and timeline");
-  input.addEventListener("input", () => {
-    filterText = input.value;
-    filter(0, 0);
+  if (input.value !== filters[tab]) input.value = filters[tab];
+  sample.hidden = !value.sample;
+  const name = `${stateName(model.state)}${model.failureCode ? `: ${model.failureCode.replaceAll("-", " ")}` : ""}`;
+  // Written only on change: the element announces itself to screen readers.
+  if (state.textContent !== name) state.textContent = name;
+  dot.className = `dot ${model.state ?? "none"}`;
+  counts.textContent =
+    model.state === null
+      ? ""
+      : `${model.totals.plugins} ${model.totals.plugins === 1 ? "plugin" : "plugins"}, ${model.totals.routes} ${model.totals.routes === 1 ? "route" : "routes"}`;
+  const numbers: Record<Tab, number> = {
+    requests: model.totals.requests,
+    composition: 0,
+    routes: model.totals.routes,
+    startup: 0,
+  };
+  tabButtons.forEach((item, index) => {
+    const key = TABS[index]![0];
+    item.setAttribute("aria-selected", String(key === tab));
+    item.tabIndex = key === tab ? 0 : -1;
+    item.children[1]!.textContent = numbers[key] ? String(numbers[key]) : "";
   });
-  controls.append(input);
-  app.append(controls);
-  if (restoreFilterFocus) input.focus();
-  app.append(
-    element(
-      "p",
-      `Capture quality: framework loss ${frame.model.quality.frameworkLost}; collector drops ${frame.model.quality.collectorDropped}; host evictions ${frame.model.quality.hostEvicted}; snapshot truncated ${frame.model.quality.snapshotTruncated ? "yes" : "no"}; clipped nodes ${frame.model.quality.clippedNodes}; clipped relationships ${frame.model.quality.clippedEdges}; clipped timeline records ${frame.model.quality.clippedEvents}.`,
-    ),
-  );
-  const composition = element("section");
-  composition.append(
-    element("h2", "Composition graph"),
-    graph(frame.model.nodes, frame.model.edges),
-  );
-  const nodes = element("ul");
-  nodes.className = "graph-list";
-  nodes.setAttribute("aria-label", "Composition graph nodes");
-  for (const node of frame.model.nodes) {
-    const item = element("li");
-    const button = element(
-      "button",
-      `${node.kind} ${node.label ?? node.id}${node.detail ? ` — ${node.detail}` : ""}`,
-    ) as HTMLButtonElement;
-    button.type = "button";
-    button.className = frame.selected === node.id ? "selected" : "";
-    button.addEventListener("click", () => select(node.id));
-    item.append(button);
-    nodes.append(item);
+  const title = tab === "startup" ? "Filter" : `Filter ${tab}`;
+  input.placeholder = title;
+  input.setAttribute("aria-label", title);
+  input.disabled = tab === "startup";
+
+  const key = drawn(value);
+  if (key !== lastView) {
+    lastView = key;
+    const next = content(model, selected);
+    // Replacing the table with itself would lose its focus and scroll.
+    if (
+      next.length !== view.children.length ||
+      next.some((item, index) => view.children[index] !== item)
+    ) {
+      const top = view.scrollTop;
+      view.replaceChildren(...next);
+      view.scrollTop = lastTab === tab ? top : 0;
+    }
+    lastTab = tab;
   }
-  composition.append(
-    nodes,
-    element(
-      "p",
-      `Relationships: ${frame.model.edges.map((edge) => `${edge.from} → ${edge.to} (${edge.kind})`).join("; ") || "none"}`,
-    ),
-    pager("Graph page", frame.model.page.node, frame.model.page.nodes, (page) =>
-      filter(page, frame.model.page.event),
-    ),
-  );
-  const timeline = element("section");
-  timeline.append(element("h2", "Request timeline"));
-  const events = element("ol");
-  for (const event of frame.model.events) {
-    const partial =
-      event.unresolvedParent || event.unresolvedNode
-        ? "; partial relationship"
-        : "";
-    const item = element("li");
-    const button = element(
-      "button",
-      `${event.kind}/${event.stage} ${event.operationId}: ${event.outcome}; duration ${event.durationMs ?? "unknown"}${partial}`,
-    ) as HTMLButtonElement;
-    button.type = "button";
-    button.className = frame.selected === event.id ? "selected" : "";
-    button.addEventListener("click", () => select(event.id));
-    item.append(button);
-    events.append(item);
+  const shown =
+    model.detail !== null && HOME[model.detail.kind] === tab
+      ? model.detail
+      : null;
+  const paneKey = JSON.stringify(shown);
+  if (paneKey !== lastPane) {
+    lastPane = paneKey;
+    pane.hidden = shown === null;
+    pane.replaceChildren(
+      ...(shown === null
+        ? []
+        : detail(
+            shown,
+            () => select(null),
+            (id, kind) => {
+              if (kind === "route") show("routes");
+              select(id);
+            },
+          )),
+    );
   }
-  timeline.append(
-    events,
-    pager(
-      "Timeline page",
-      frame.model.page.event,
-      frame.model.page.events,
-      (page) => filter(frame.model.page.node, page),
-    ),
-  );
-  const help = element("section");
-  help.append(element("h2", "Documentation"));
-  for (const [label, topic] of [
-    ["Architecture", "architecture"],
-    ["Security", "security"],
-    ["Framework diagnostics contract", "framework-contract"],
-  ] as const) {
-    const button = element("button", label) as HTMLButtonElement;
-    button.type = "button";
-    button.addEventListener("click", () => documentation(topic));
-    help.append(button);
-  }
-  app.append(composition, timeline, details(frame), help);
-  vscode.postMessage({
-    kind: "acknowledge",
-    version: 1,
-    generation,
-    frame: frame.frame,
-  });
+  renderQuality(model.quality);
+  app.dataset.frame = String(value.frame);
+  app.dataset.filter = model.page.filter;
 }
+
 window.addEventListener("message", (event: MessageEvent<unknown>) => {
   const value = event.data;
   if (
-    typeof value === "object" &&
-    value !== null &&
-    (value as { kind?: unknown }).kind === "frame"
+    typeof value !== "object" ||
+    value === null ||
+    (value as { kind?: unknown }).kind !== "frame"
   )
-    render(value as Frame);
+    return;
+  frame = value as Frame;
+  generation = frame.generation;
+  render(frame);
+  send("acknowledge", { frame: frame.frame });
 });
 vscode.postMessage({ kind: "ready", version: 1, generation });
-
-export {};

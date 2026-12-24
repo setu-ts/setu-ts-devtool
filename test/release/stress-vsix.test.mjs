@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,6 +12,7 @@ import {
   load,
   meanBetween,
   parseQuality,
+  QUALITY_LABELS,
   percentile,
   rssBytes,
   sampler,
@@ -203,10 +205,16 @@ test("samplers keep values; means cover a window", async () => {
   assert.equal(meanBetween(values, 5, 6), null);
 });
 
-test("the quality line parses into numbers", () => {
+test("the quality labels are the ones the panel shows", async () => {
+  const panel = await readFile("webview/main.ts", "utf8");
+  for (const label of Object.values(QUALITY_LABELS))
+    assert.ok(panel.includes(`"${label}"`), label);
+});
+
+test("the quality details parse into numbers", () => {
   assert.deepEqual(
     parseQuality(
-      "framework loss 1; collector drops 2; host evictions 3; snapshot truncated yes; clipped nodes 4; clipped relationships 5; clipped timeline records 6.",
+      "Lost before they were read: 1; Dropped by the application: 2; Dropped here to make room: 3; Composition cut short: yes; Components and routes on other pages: 4; Relationships not drawn: 5; Requests and steps on other pages: 6.",
     ),
     {
       frameworkLost: 1,
@@ -255,7 +263,7 @@ test("the stress bounds: latency, memory, indicators, burst and Clear", () => {
     ["hostEvicted", null, "no host eviction was shown under load"],
     ["clippedNodes", 0, "no clipped node was shown under load"],
     ["clippedEdges", 0, "no clipped relationship was shown under load"],
-    ["clippedEvents", 0, "no clipped timeline record was shown under load"],
+    ["clippedEvents", 0, "no request beyond the page was shown under load"],
     [
       "snapshotTruncated",
       false,
@@ -295,7 +303,7 @@ test("the stress bounds: latency, memory, indicators, burst and Clear", () => {
     "no host eviction was shown under load",
     "no clipped node was shown under load",
     "no clipped relationship was shown under load",
-    "no clipped timeline record was shown under load",
+    "no request beyond the page was shown under load",
     "no snapshot truncation was shown at the maxima",
     "the 100-message burst was not refused",
     "the panel did not recover after the burst",
