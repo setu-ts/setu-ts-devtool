@@ -40,8 +40,9 @@ The devtool consumes the framework's authenticated local diagnostics connector
   `42057574883ae335caa0d75ca0a4c43b411a4495`, recorded in
   `scripts/framework-pin.json` since 2026-12-24. D01–D03 were qualified
   against `26aebd0e` (2026-09-27, M98a–g), D03b against `v0.10.0`, D06 against
-  `v0.11.0`, and D04's first candidates against `v0.12.0`. No candidate has been
-  qualified on this pin yet.
+  `v0.11.0`, and D04's first candidates against `v0.12.0`. Candidate
+  `c5c7e276` passes every installed row on this pin; its independent review is
+  pending.
 - **Framework release `v0.8.0`** — tag at merge commit
   `6520e12e03118a9fc96f893a907aa7f6e3751e59` (2026-10-03). It contains the
   M98h–n observation families and M98o session renewal. D03b consumes M98o;
