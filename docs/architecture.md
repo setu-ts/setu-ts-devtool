@@ -13,8 +13,10 @@ Canonical milestone plans will assign individual files and tests before coding.
 ## Product and runtime decisions
 
 Ship one desktop extension with a native project tree and one inspection panel.
-The tree handles selection, launch and connection status. A webview renders the
-composition graph and request timeline, with equivalent accessible lists. Use
+The tree handles selection, launch and connection status. A webview renders four
+tabs: requests with their steps, composition, routes and startup. Lists are real
+tables and buttons, and the composition's lines are repeated as text in the
+selected item's details, so nothing is readable only as a drawing. Use
 TypeScript, packaged CSS and SVG/DOM rendering; no frontend framework or graph
 engine is needed for the bounded preview. All assets ship inside the VSIX.
 
@@ -59,17 +61,17 @@ flowchart LR
 The diagram shows data/control flow, not permission delegation. The webview
 cannot launch processes, choose endpoints or obtain a framework client.
 
-| Planned area                      | Responsibility and consumer                                                                                                                         |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/extension.ts`, `src/editor/` | Composition root, commands, tree, panel lifecycle and trust/platform checks; adapts VS Code to application services                                 |
-| `src/discovery/`                  | Bounded JSON/JSONC parsing and root/member resolution; produces in-memory project descriptors for the tree and launcher                             |
-| `src/session/`                    | One session controller per window, generation tokens, state transitions, deadlines and serialized scheduling                                        |
-| `src/launch/`                     | Deno executable resolution, prepared-recipe checks, credential generation, process-group ownership and cleanup                                      |
-| `src/diagnostics/`                | Sole importer of the public framework client; injects host crypto/fetch/timers, validates returned DTOs and exposes approved records to the session |
-| `src/model/`                      | Pure capture store, graph/timeline projections, loss accounting and bounded filtering; no editor, network or filesystem APIs                        |
-| `src/presentation/`               | Allowlisted display messages, page selection, native tree models and fixed UI error codes                                                           |
-| `webview/`                        | Rendering and local interaction; imports only browser-safe display contracts                                                                        |
-| `test/fixtures/`                  | Synthetic diagnostics and project files for D01/D03; never recorded user traffic                                                                    |
+| Planned area                      | Responsibility and consumer                                                                                                                                  |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/extension.ts`, `src/editor/` | Composition root, commands, tree, panel lifecycle and trust/platform checks; adapts VS Code to application services                                          |
+| `src/discovery/`                  | Bounded JSON/JSONC parsing and root/member resolution; produces in-memory project descriptors for the tree and launcher                                      |
+| `src/session/`                    | One session controller per window, generation tokens, state transitions, deadlines and serialized scheduling                                                 |
+| `src/launch/`                     | Deno executable resolution, prepared-recipe checks, credential generation, process-group ownership and cleanup                                               |
+| `src/diagnostics/`                | Sole importer of the public framework client; injects host crypto/fetch/timers, validates returned DTOs and exposes approved records to the session          |
+| `src/model/`                      | Pure capture store, request/route/startup/composition projections, shown names, loss accounting and bounded filtering; no editor, network or filesystem APIs |
+| `src/presentation/`               | Allowlisted display messages, page selection, native tree models and fixed UI error codes                                                                    |
+| `webview/`                        | Rendering and local interaction; imports only browser-safe display contracts                                                                                 |
+| `test/fixtures/`                  | Synthetic diagnostics and project files for D01/D03; never recorded user traffic                                                                             |
 
 Keep one extension package; these are internal boundaries, not published
 packages. Import common DTOs as types from public exports rather than copying
@@ -287,25 +289,28 @@ D01–D03 must implement boundary/overflow tests before claiming them. Byte coun
 are UTF-8 input or serialized-model counts, not claims about exact JavaScript
 heap use.
 
-| Resource              | Preview policy                                                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Discovery             | At most 16 selected roots and 64 members per root; 256 KiB per input file, nesting depth 32; reject over-limit roots explicitly |
-| Discovery concurrency | One scan, one coalesced follow-up; watchers debounce 250 ms                                                                     |
-| Sessions/helper calls | One session and one outstanding helper operation per window                                                                     |
-| Topology              | One current snapshot within framework's 1,024-node/4,096-edge/256-KiB limits                                                    |
-| Retained events       | Evict oldest at 4,096 events or 4 MiB serialized event data, whichever is first; indexes bounded by retained records            |
-| Display pages         | At most 100 events or 100 nodes plus 200 edges; label clipping and pagination report omitted content                            |
-| Host-to-webview       | At most 256 KiB per message; two updates/second, one unacknowledged frame plus one coalesced replacement                        |
-| Webview-to-host       | At most 8 KiB, nesting depth 8, 20 messages/second with burst 20; filter text at most 256 characters, literal matching only     |
-| Render stall          | Stop updates after five seconds without frame acknowledgement; recreate the panel on explicit reopen, never queue history       |
+| Resource              | Preview policy                                                                                                                                                                            |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discovery             | At most 16 selected roots and 64 members per root; 256 KiB per input file, nesting depth 32; reject over-limit roots explicitly                                                           |
+| Discovery concurrency | One scan, one coalesced follow-up; watchers debounce 250 ms                                                                                                                               |
+| Sessions/helper calls | One session and one outstanding helper operation per window                                                                                                                               |
+| Topology              | One current snapshot within framework's 1,024-node/4,096-edge/256-KiB limits                                                                                                              |
+| Retained events       | Evict oldest at 4,096 events or 4 MiB serialized event data, whichever is first; indexes bounded by retained records                                                                      |
+| Display pages         | At most 100 each of requests, routes, components and startup steps, 200 edges, and 100 steps or 200 relationships for the one selected record; clipping and paging report omitted content |
+| Host-to-webview       | At most 256 KiB per message; two updates/second, one unacknowledged frame plus one coalesced replacement                                                                                  |
+| Webview-to-host       | At most 8 KiB, nesting depth 8, 20 messages/second with burst 20, plus one acknowledgement per sent frame; filter text at most 256 characters, literal matching only                      |
+| Render stall          | Stop updates after five seconds without frame acknowledgement; recreate the panel on explicit reopen, never queue history                                                                 |
 
 Track framework `lost`, framework `droppedEvents`, extension evictions and UI
 page clipping separately. Counter discontinuity is unknown/reset, not a negative
-loss. Indexes and timeline parent links are pruned with eviction; cap traversal
-by the retained record count and tolerate cycles defensively. Keep late parents
-and missing parents visible as partial capture. Durations stay inclusive,
-nullable timings stay unknown, and streaming response production is not full
-stream time.
+loss. Requests are joined to their steps from the retained records on each
+projection, one level deep, so there is no index to prune and no cycle to
+follow. Steps whose request has not arrived are counted as unfinished. A request
+without a handler step reads as "did not reach a handler" only when nothing was
+lost, and as unknown otherwise. The framework reports every step as a direct
+child of its request; nesting is read from the inclusive intervals and is a
+display aid, not a reported fact. Durations stay inclusive, nullable timings
+stay unknown, and streaming response production is not full stream time.
 
 ## Presentation protocol
 
@@ -316,7 +321,7 @@ extra command fields, excessive depth/size and identifiers absent from the
 current display model. A panel generation prevents stale messages; it is not a
 secret or an authentication substitute.
 
-Allowed webview requests are ready/acknowledge, select node/event, change
+Allowed webview requests are ready/acknowledge, select a record or node, change
 bounded filters/page, clear capture, stop session, and open documentation by a
 built-in topic ID. Launch and project selection remain native commands. The host
 maps documentation IDs to exact packaged HTTPS destinations; messages never

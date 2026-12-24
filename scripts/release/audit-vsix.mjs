@@ -56,10 +56,27 @@ function isLoopback(url) {
   const authority = url.slice("http://".length).split(/[/?#]/, 1)[0];
   return /^127\.0\.0\.1:(?:[0-9]+|\$\{[A-Za-z0-9_.]+\})*$/.test(authority);
 }
+/**
+ * Text inside the recipe catalog, as the bundle escapes it: what an entry the
+ * 0.14.1 CLI generates for Node prints. Preflight compares it and opens
+ * nothing. Only these exact statements are set aside before URLs are checked,
+ * so any other `localhost` address is still refused.
+ */
+const CATALOG_STATEMENTS = [
+  "Number(runtime.env.PORT || '3000')",
+  "SERVICE_PORT",
+].map(
+  (port) =>
+    `console.log(\\\`Listening on http://localhost:\\\${${port}}/\\\`);`,
+);
+/** The panel's names help: a README section, not a docs page. */
+const NAMES_HELP =
+  "https://github.com/setu-ts/setu-ts-devtool/blob/main/README.md#show-names-in-the-panel";
 /** Allowed absolute URLs per file. README and manifests are checked apart. */
 const URLS = {
   "extension/dist/extension.cjs": (url) =>
     isLoopback(url) ||
+    url === NAMES_HELP ||
     /^https:\/\/github\.com\/setu-ts\/setu-ts\/blob\/[0-9a-f]{40}\/docs\/[a-z0-9-]+\.md$/.test(
       url,
     ) ||
@@ -344,7 +361,14 @@ function checkText(name, text, options, failures) {
     for (const variable of CREDENTIAL_NAMES)
       if (text.includes(variable)) failures.push(`${name} names ${variable}`);
   const allowed = URLS[name];
-  for (const [url] of text.matchAll(/\bhttps?:\/\/[^\s"'`)<>\\]+/g))
+  const checked =
+    name === "extension/dist/extension.cjs"
+      ? CATALOG_STATEMENTS.reduce(
+          (rest, line) => rest.replaceAll(line, ""),
+          text,
+        )
+      : text;
+  for (const [url] of checked.matchAll(/\bhttps?:\/\/[^\s"'`)<>\\]+/g))
     if (!allowed?.(url)) failures.push(`${name} references ${url}`);
   if (name === "extension/readme.md" && /!\[|<img\b/i.test(text))
     failures.push(`${name} embeds an image`);

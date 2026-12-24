@@ -2,13 +2,14 @@
 
 Local development diagnostics for [Setu-TS](https://github.com/setu-ts/setu-ts)
 applications: launch a prepared Deno or Node application from your editor, see
-its plugins and routes as a graph, and follow each request through middleware
-and handlers. Diagnostic data stays on your machine, in memory. No account is
+each request with its status and duration, follow where its time went through
+middleware and handlers, and see how your plugins fit together. Diagnostic data stays on your machine, in memory. No account is
 needed, and the extension is free (MIT).
 
-**Version 0.0.1, free preview.** It qualifies the Setu-TS 0.12.0 release set:
+**Version 0.0.1, free preview.** It supports the Setu-TS 0.14.1 release set:
 `@setu-ts/common`, `@setu-ts/diagnostics-plugin`, `@setu-ts/kernel`,
-`@setu-ts/runtime`, `@setu-ts/testing` and `@setu-ts/cli`, all at 0.12.0. The
+`@setu-ts/runtime`, `@setu-ts/testing`, `@setu-ts/secrets-plugin` and
+`@setu-ts/cli`, all at 0.14.1. The
 [validation record](https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/d04-validation.md)
 lists what was exercised and how.
 
@@ -19,7 +20,7 @@ lists what was exercised and how.
 | Editor      | Code - OSS 1.138.0, or Cursor 3.33.38 (VS Code 1.147.0) in its editor window; desktop  |
 | System      | Linux x64                                                                              |
 | Workspace   | A trusted, local folder (`file:`), with Workspace Trust turned on                      |
-| Application | Setu-TS 0.12.0 on Deno 2.9.6, or on Node 24 (24.22.1 or later) with npm 11 under `tsx` |
+| Application | Setu-TS 0.14.1 on Deno 2.9.6, or on Node 24 (24.22.1 or later) with npm 11 under `tsx` |
 | Project     | Standalone, or a member of a Setu-TS workspace                                         |
 
 Everything else is refused before the extension reads your project or starts
@@ -66,10 +67,16 @@ setu new my-app --devtool
 setu devtool enable
 ```
 
-In a workspace, enable a member with `setu devtool enable <member>`. A project
-whose entry was written by an earlier CLI is refused as stale: run
-`setu devtool enable` again after upgrading to 0.12.0. For a Node project,
-install its dependencies first; the extension never runs `npm install`.
+In a workspace, enable a member with `setu devtool enable <member>`. The
+extension launches only what the Setu-TS 0.14.1 CLI generates, and says which
+file differs when it refuses. For a project from another version, update its
+`@setu-ts/*` packages and CLI to 0.14.1, run `setu devtool enable` again and
+make any change it asks for: it does not replace a `dev` script or task it did
+not write in this form. Your env file can have any path the CLI accepts
+(`setu new --dotenv config/dev.env`).
+
+For a Node project, install its dependencies first; the extension never runs
+`npm install`.
 
 ## Use
 
@@ -80,14 +87,44 @@ install its dependencies first; the extension never runs `npm install`.
 2. Run **Setu-TS: Select Project** and pick one. Selecting runs nothing.
 3. Run **Setu-TS: Launch**. For a standalone project, enter the diagnostics
    port the CLI wrote into its `main.dev.ts`. Read the confirmation: it shows
-   the folder, every member that will start, the instrumented one, the Deno or
+   the folder, every member that will start, the one it inspects, the Deno or
    Node executable and the port. Nothing starts until you choose **Launch**.
-4. Run **Setu-TS: Open Inspection**. The panel shows the composition graph and
-   the request timeline; filter them by literal text and select a record for
-   its details.
+4. Run **Setu-TS: Open Inspection**. The panel has four tabs:
+   - **Requests**: every request, newest first. Select one to see how long each
+     middleware and the handler took, and which step failed.
+   - **Composition**: which plugin provides, requires or optionally uses which
+     capability, and the middleware in the order it runs.
+   - **Routes**: each route's requests, failures and slowest time.
+   - **Startup**: how long each startup step took.
+
+   Each tab has its own filter, which matches names, methods, statuses and notes
+   as shown, literally. The line at the bottom says
+   whether any records were lost; open it for the counts.
+
 5. **Clear capture** drops what the panel holds; it does not fetch earlier
    records again. **Stop application** (or **Setu-TS: Stop Application**) ends
    the whole launch.
+
+### Show names in the panel
+
+The application decides which names leave it. Until it approves them, the panel
+shows ids such as `Route r1` or `Plugin p2`. To approve names, list them exactly
+in `setu.config.ts`: replace `diagnostics: devtool.diagnostics` with
+
+```ts
+diagnostics: {
+  ...devtool.diagnostics,
+  labels: {
+    plugins: ["orders-plugin"],
+    capabilities: ["database"],
+    routes: ["/orders", "/orders/:id"],
+    middleware: ["authentication"],
+  },
+},
+```
+
+Launch again to see them. Leave `main.dev.ts` as the CLI generated it: the
+extension refuses to launch a changed one.
 
 **A workspace launch starts every member**, not only the one you selected; only
 the selected member is instrumented. Stop ends all of them.
@@ -105,7 +142,7 @@ The panel's documentation buttons open only these pages:
 [architecture](https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/architecture.md),
 [security](https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/security.md)
 and the
-[framework diagnostics contract](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/docs/diagnostics-protocol.md).
+[framework diagnostics contract](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/docs/diagnostics-protocol.md).
 
 ## Settings
 

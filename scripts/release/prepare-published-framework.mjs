@@ -42,6 +42,12 @@ export const OUT = ".tmp/framework-published";
 export const FIXTURES = ".tmp/release-fixtures";
 export const EVIDENCE = ".tmp/release/d04/evidence";
 export const PORT = 49191;
+/**
+ * Template projects only give up their files, so their ports are free to
+ * choose. The CLI refuses one that anything holds, so they start below the
+ * range Linux hands to outgoing connections (32768 up).
+ */
+export const TEMPLATE_PORT = 29191;
 /** The fixtures the plan names: standalone and workspace, on both runtimes. */
 export const FIXTURE_NAMES = [
   "d04-deno",
@@ -220,7 +226,7 @@ export function scaffoldFixtures(cli, dir, env, run = exec) {
       "--runtime",
       runtime,
       "--port",
-      "43100",
+      "23100",
       "--yes",
       "--dir",
       ".",
@@ -231,7 +237,7 @@ export function scaffoldFixtures(cli, dir, env, run = exec) {
       "api",
       ...port,
       "--port",
-      "43101",
+      "23101",
       "--dir",
       `d04-${runtime}-ws`,
     );
@@ -240,7 +246,7 @@ export function scaffoldFixtures(cli, dir, env, run = exec) {
       "app",
       "worker",
       "--port",
-      "43102",
+      "23102",
       "--depends-on",
       "api",
       "--dir",
@@ -297,7 +303,7 @@ export function scaffoldTemplates(cli, dir, env, spawn = spawnSync) {
       );
     return true;
   };
-  const port = (offset) => ["--devtool-port", String(PORT + offset)];
+  const port = (offset) => ["--devtool-port", String(TEMPLATE_PORT + offset)];
   for (const runtime of ["deno", "node"]) {
     for (const { template, style, name } of scaffoldMatrix()) {
       const shape = [
@@ -353,7 +359,7 @@ export function scaffoldTemplates(cli, dir, env, spawn = spawnSync) {
         "--runtime",
         runtime,
         "--port",
-        "43200",
+        "23200",
         "--yes",
         "--dir",
         ".",
@@ -384,7 +390,7 @@ export function scaffoldTemplates(cli, dir, env, spawn = spawnSync) {
   return refused;
 }
 
-/** A member entry at the catalog placeholder, as entryMatches compares it. */
+/** An entry at the catalog placeholder, as entryMatches compares it. */
 export const atPlaceholder = (entry) =>
   entry.replace(/\n {2}port: \d+, \/\/ IPv4/, "\n  port: 49191, // IPv4");
 
@@ -418,6 +424,7 @@ export async function collectGenerated(
     runner: [],
     rootTask: [],
     tasks: [],
+    siblingTasks: [],
   };
   const node = {
     standalone: [],
@@ -438,14 +445,10 @@ export async function collectGenerated(
     if (!(await exists(join(at, "main.dev.ts")))) return false;
     const entry = await read(join(at, "main.dev.ts"));
     if (runtime === "deno") {
-      deno[member ? "member" : "standalone"].push(
-        member ? atPlaceholder(entry) : entry,
-      );
+      deno[member ? "member" : "standalone"].push(atPlaceholder(entry));
       deno.tasks.push((await json(join(at, "deno.json"))).tasks?.dev);
     } else {
-      node[member ? "member" : "standalone"].push(
-        member ? atPlaceholder(entry) : entry,
-      );
+      node[member ? "member" : "standalone"].push(atPlaceholder(entry));
       node.devScript.push((await json(join(at, "package.json"))).scripts?.dev);
     }
     return true;
@@ -462,6 +465,11 @@ export async function collectGenerated(
       const path = join(at, "apps", member);
       const found = await project(path, runtime, true);
       if (strict) require(found, path);
+      // The runner starts an unselected member's `start`, instrumented or not.
+      if (runtime === "deno")
+        deno.siblingTasks.push(
+          (await json(join(path, "deno.json"))).tasks?.start,
+        );
       if (!found && runtime === "node")
         node.siblingScripts.push(
           (await json(join(path, "package.json"))).scripts?.["start:dev"],

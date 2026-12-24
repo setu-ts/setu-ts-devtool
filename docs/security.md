@@ -108,13 +108,17 @@ installation directory is still read and cannot be overridden from the
 environment; it belongs to the verified npm, outside every workspace root, and
 is trusted like the npm executable.
 
-Since framework `0.12.0`, generated scripts load the project's `.env`: Node
-sibling scripts through `--env-file-if-exists=.env`, and the Deno `dev` task of
+Generated scripts load the project's dotenv file, `.env` or the path the
+project chose: every Node script, the selected `dev` included (since framework
+`0.14.1`; siblings since `0.12.0`), through `--env-file-if-exists=.env`, and the Deno `dev` task of
 every template that writes a dotenv (`rest`, `microservice`, `class-based`)
-through `--env-file=.env`. Both runtimes apply a dotenv value only to
+through `--env-file=.env`. Preflight accepts only a relative path of plain
+segments there, by the CLI's own rule, so a path cannot leave the project or add
+a flag or shell syntax. Both runtimes apply a dotenv value only to
 a variable the environment leaves undefined, so the session ID and key the
 launch sets (and the blank values siblings receive) cannot be replaced; an
-exercise proves pairing with a `.env` that sets both. `NODE_OPTIONS` is
+exercise on each runtime, at the default and a custom path, proves pairing with
+a file that sets both. `NODE_OPTIONS` is
 different: the fixed npm environment leaves it undefined, so a `.env` could
 preload code into every sibling. The supervisor therefore defines
 `NODE_OPTIONS=""` for Node launches, while still refusing any `NODE_OPTIONS`
@@ -208,7 +212,7 @@ server.
 Accept only the common diagnostics projections and construct a new display model
 with named fields. Drop unknown fields before IPC; never spread raw objects into
 messages. Show absent labels as opaque IDs and unresolved relationships as
-unknown. Do not try to reconstruct names by reading source files, route schemas,
+unknown, and tell the user that approving names is the application's choice. Do not try to reconstruct names by reading source files, route schemas,
 config values, request payloads or environment. Approving labels remains an
 explicit application-side decision; the extension does not widen approval lists.
 

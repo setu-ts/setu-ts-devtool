@@ -6,7 +6,9 @@ import { discover, type Project } from "../discovery/discover";
 import { exists, readFile } from "../discovery/files";
 import { readJson, object, MAX_BYTES } from "../discovery/json";
 import {
+  FRAMEWORK_VERSION,
   entryMatches,
+  entryPort,
   runnerMatches,
   taskMatches,
   scriptMatches,
@@ -21,6 +23,30 @@ export interface LaunchDescriptor {
   readonly members: readonly string[];
   readonly fingerprint: string;
   readonly runtime: "deno" | "node";
+}
+/**
+ * A generated file or script is not the one the supported CLI writes. `file`
+ * names it by a fixed path inside the project, never by its content.
+ */
+export class GeneratedFileError extends Error {
+  constructor(
+    readonly file: string,
+    readonly port: number | null = null,
+  ) {
+    super("PREPARATION_FAILED");
+  }
+}
+/** What to tell the user about a refused generated file. */
+export function generatedFileMessage(
+  error: GeneratedFileError,
+  port: number,
+  member: boolean,
+): string {
+  if (error.port !== null)
+    return member
+      ? `Not launched: ${error.file} uses diagnostics port ${error.port}, but setu.workspace.json says ${port}. Make them the same, then launch again.`
+      : `Not launched: ${error.file} uses diagnostics port ${error.port}, not ${port}. Launch again and enter ${error.port}.`;
+  return `Not launched: ${error.file} is not what Setu-TS ${FRAMEWORK_VERSION} generates. It may come from another version, or have been edited. Update the project's Setu-TS packages and CLI to ${FRAMEWORK_VERSION}, run "setu devtool enable" and make any change it asks for.`;
 }
 /**
  * npm settings that choose which package's script runs. A project `.npmrc`
@@ -190,17 +216,19 @@ export async function prepareLaunch(
       // `!` negation that could drop a member (A1), and no package.json in
       // apps/ to end it early (A2).
       const workspaces = manifest.workspaces;
+      if (object(manifest.scripts).dev !== rootScript)
+        throw new GeneratedFileError('the "dev" script in package.json');
       if (
-        object(manifest.scripts).dev !== rootScript ||
         !Array.isArray(workspaces) ||
         !workspaces.includes("apps/*") ||
         workspaces.some((e) => typeof e !== "string" || e.includes("!")) ||
         (await exists(project.root, join("apps", "package.json"))) ||
         (await exists(project.root, join("apps", ".npmrc"))) ||
-        (await workspaceAboveRoot(project.root)) ||
-        !runnerMatches(await read("scripts/dev.mjs"), "node")
+        (await workspaceAboveRoot(project.root))
       )
         throw new Error("PREPARATION_FAILED");
+      if (!runnerMatches(await read("scripts/dev.mjs"), "node"))
+        throw new GeneratedFileError("scripts/dev.mjs");
     }
     // npm_config_ignore_scripts stops pre/post scripts, so only the named
     // script is compared. The devtool never installs: tsx must be present at
@@ -218,51 +246,51 @@ export async function prepareLaunch(
     await read("setu.workspace.json");
     const root = await config(project.root);
     const tasks = object(root.tasks);
-    if (
-      tasks.dev !== rootTask ||
-      tasks.predev !== undefined ||
-      tasks.postdev !== undefined ||
-      !runnerMatches(await read("scripts/dev.ts"))
-    )
+    if (tasks.dev !== rootTask)
+      throw new GeneratedFileError('the root "dev" Deno task');
+    if (tasks.predev !== undefined || tasks.postdev !== undefined)
       throw new Error("PREPARATION_FAILED");
+    if (!runnerMatches(await read("scripts/dev.ts")))
+      throw new GeneratedFileError("scripts/dev.ts");
   }
   for (const member of current.projects) {
     const chosen = member.directory === selected.directory;
+    const at = (path: string) =>
+      join(relative(project.root, member.directory), path);
     if (runtime === "node") {
+      const name = chosen ? "dev" : "start:dev";
       const values = await scripts(member.directory);
-      if (!scriptMatches(values[chosen ? "dev" : "start:dev"], chosen))
-        throw new Error("PREPARATION_FAILED");
+      if (!scriptMatches(values[name], chosen))
+        throw new GeneratedFileError(
+          `the "${name}" script in ${at("package.json")}`,
+        );
     }
     const tasks =
       runtime === "node" ? {} : object((await config(member.directory)).tasks);
+    const task = chosen ? "dev" : "start";
+    if (runtime === "deno" && !taskMatches(tasks[task], chosen))
+      throw new GeneratedFileError(
+        member.member === null
+          ? `the "${task}" Deno task`
+          : `the "${task}" Deno task in ${at("")}`,
+      );
     if (
-      (runtime === "deno" &&
-        !taskMatches(tasks[chosen ? "dev" : "start"], chosen)) ||
       tasks.predev !== undefined ||
       tasks.postdev !== undefined ||
       tasks.prestart !== undefined ||
       tasks.poststart !== undefined
     )
       throw new Error("PREPARATION_FAILED");
-    if (
-      chosen &&
-      !entryMatches(
-        await read(
-          join(relative(project.root, member.directory), "main.dev.ts"),
-        ),
-        port,
-        member.member !== null,
-        runtime,
-      )
-    )
-      throw new Error("PREPARATION_FAILED");
-    if (member.member !== null)
-      await read(
-        join(
-          relative(project.root, member.directory),
-          "src/discovery/services.ts",
-        ),
-      );
+    if (chosen) {
+      const entry = await read(at("main.dev.ts"));
+      const inWorkspace = member.member !== null;
+      if (!entryMatches(entry, port, inWorkspace, runtime))
+        throw new GeneratedFileError(
+          at("main.dev.ts"),
+          entryPort(entry, inWorkspace, runtime),
+        );
+    }
+    if (member.member !== null) await read(at("src/discovery/services.ts"));
   }
   return Object.freeze({
     root: project.root,

@@ -277,6 +277,49 @@ test("panel clips oversized display nodes and edges before posting a frame", asy
   panel.dispose();
 });
 
+test("a message flood cannot drop the awaited acknowledgement and close the panel", async () => {
+  const value = session();
+  const panel = new InspectionPanel(context(), value.value);
+  const index = editor.panels.length - 1;
+  const fake = editor.panels[index]!;
+  fake.receive({ kind: "ready", version: 1, generation: "" });
+  const first = await frame(index);
+  const header = { version: 1, generation: first.generation };
+  const flood = () => {
+    for (let i = 0; i < 100; i++)
+      fake.receive({
+        ...header,
+        kind: "filter",
+        text: "zz",
+        eventPage: 0,
+        nodePage: 0,
+      });
+  };
+  flood();
+  // Not the awaited frame: still charged, still refused.
+  fake.receive({ ...header, kind: "acknowledge", frame: first.frame + 1 });
+  assert.equal((await frame(index, 600)).frame, first.frame);
+  flood();
+  fake.receive({ ...header, kind: "acknowledge", frame: first.frame });
+  const second = await frame(index, 600);
+  assert.equal(second.frame, first.frame + 1);
+  // One uncharged attempt per frame: a malformed one spends it.
+  flood();
+  fake.receive({
+    ...header,
+    kind: "acknowledge",
+    frame: second.frame,
+    extra: true,
+  });
+  fake.receive({ ...header, kind: "acknowledge", frame: second.frame });
+  fake.receive({ ...header, kind: "clear" });
+  assert.equal(value.clears(), 0);
+  panel.update();
+  assert.equal((await frame(index, 20)).frame, second.frame);
+  assert.equal(panel.closed, false);
+  panel.dispose();
+});
+
 test("panel fails closed when non-page frame metadata exceeds its byte budget", async () => {
   const value = session();
   value.value.displayCapture.snapshot = {
@@ -294,4 +337,56 @@ test("panel fails closed when non-page frame metadata exceeds its byte budget", 
   editor.panels[index]!.receive({ kind: "ready", version: 1, generation: "" });
   await delay(10);
   assert.equal(panel.closed, true);
+});
+
+test("panel byte-trims the selected record last and forgets one it cannot show", async () => {
+  const value = session();
+  const long = "x".repeat(3000);
+  value.value.displayCapture.snapshot = {
+    version: 1,
+    instanceId: "instance",
+    state: "running",
+    failureCode: null,
+    nodes: [
+      { id: "p1", kind: "plugin" },
+      ...Array.from({ length: 100 }, (_, index) => ({
+        id: `r${index}${long}`,
+        kind: "route" as const,
+      })),
+    ],
+    edges: Array.from({ length: 200 }, () => ({
+      from: "p1",
+      to: long,
+      kind: "owns" as const,
+    })),
+    truncated: false,
+    droppedEvents: 0,
+  };
+  const panel = new InspectionPanel(context(), value.value);
+  const index = editor.panels.length - 1;
+  const fake = editor.panels[index]!;
+  fake.receive({ kind: "ready", version: 1, generation: "" });
+  const first = await frame(index);
+  fake.receive({
+    kind: "select",
+    version: 1,
+    generation: first.generation,
+    id: "p1",
+  });
+  fake.receive({
+    kind: "acknowledge",
+    version: 1,
+    generation: first.generation,
+    frame: first.frame,
+  });
+  await delay(550);
+  const message = fake.messages.at(-1) as {
+    selected: string | null;
+    model: { routes: unknown[]; components: unknown[]; detail: unknown };
+  };
+  assert.ok(Buffer.byteLength(JSON.stringify(message)) <= 256 * 1024);
+  assert.equal(message.model.routes.length, 0);
+  assert.equal(message.model.detail, null);
+  assert.equal(message.selected, null);
+  panel.dispose();
 });

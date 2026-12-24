@@ -18,7 +18,9 @@ const TOPICS = Object.freeze({
   security:
     "https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/security.md",
   "framework-contract":
-    "https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/docs/diagnostics-protocol.md",
+    "https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/docs/diagnostics-protocol.md",
+  names:
+    "https://github.com/setu-ts/setu-ts-devtool/blob/main/README.md#show-names-in-the-panel",
 });
 
 export interface InspectionSession {
@@ -42,6 +44,8 @@ export class InspectionPanel implements vscode.Disposable {
   private selected: string | null = null;
   private page: PageRequest = {};
   private messageTokens = 20;
+  /** The sent frame whose acknowledgement has not been tried yet. */
+  private uncharged: number | undefined;
   private lastMessageRefillAt = Date.now();
   private readonly subscriptions: vscode.Disposable[] = [];
   private isClosed = false;
@@ -116,13 +120,9 @@ export class InspectionPanel implements vscode.Disposable {
     )
       return;
     const model = boundedModel(
-      presentation(this.session.displayCapture, this.page),
+      presentation(this.session.displayCapture, this.page, this.selected),
     );
-    const ids = new Set([
-      ...model.nodes.map((node) => node.id),
-      ...model.events.map((event) => event.id),
-    ]);
-    if (this.selected !== null && !ids.has(this.selected)) this.selected = null;
+    if (model.detail === null) this.selected = null;
     const frame = ++this.frame;
     const value = Object.freeze({
       kind: "frame",
@@ -140,6 +140,7 @@ export class InspectionPanel implements vscode.Disposable {
     }
     this.dirty = false;
     this.awaiting = frame;
+    this.uncharged = frame;
     this.lastRevision = value.revision;
     this.lastFrameAt = Date.now();
     void this.panel.webview.postMessage(value).then(undefined, () => {
@@ -153,8 +154,10 @@ export class InspectionPanel implements vscode.Disposable {
     const elapsed = Math.max(0, now - this.lastMessageRefillAt);
     this.messageTokens = Math.min(20, this.messageTokens + elapsed * 0.02);
     this.lastMessageRefillAt = now;
-    if (this.messageTokens < 1) return;
-    this.messageTokens -= 1;
+    if (!this.firstAcknowledgement(raw)) {
+      if (this.messageTokens < 1) return;
+      this.messageTokens -= 1;
+    }
     const value = request(raw, this.generation);
     if (!value) return;
     if (value.kind === "ready") {
@@ -172,12 +175,12 @@ export class InspectionPanel implements vscode.Disposable {
       return;
     }
     if (value.kind === "select") {
-      const model = presentation(this.session.displayCapture, this.page);
-      const ids = new Set([
-        ...model.nodes.map((node) => node.id),
-        ...model.events.map((event) => event.id),
-      ]);
-      if (value.id === null || ids.has(value.id)) this.selected = value.id;
+      if (
+        value.id === null ||
+        presentation(this.session.displayCapture, this.page, value.id)
+          .detail !== null
+      )
+        this.selected = value.id;
       this.dirty = true;
     } else if (value.kind === "filter") {
       this.page = {
@@ -200,6 +203,22 @@ export class InspectionPanel implements vscode.Disposable {
     } else if (value.kind === "documentation")
       void vscode.env.openExternal(vscode.Uri.parse(TOPICS[value.topic]));
     this.refresh();
+  }
+
+  /**
+   * The awaited frame's acknowledgement is not charged to the message budget:
+   * lost among other messages, it would close a working panel at the render
+   * deadline. Each sent frame allows one attempt, so this adds no more
+   * messages than the host's own frame rate; request() still validates it.
+   */
+  private firstAcknowledgement(raw: unknown): boolean {
+    if (this.uncharged === undefined || this.uncharged !== this.awaiting)
+      return false;
+    const value = raw as { kind?: unknown; frame?: unknown } | null | undefined;
+    if (value?.kind !== "acknowledge" || value.frame !== this.uncharged)
+      return false;
+    this.uncharged = undefined;
+    return true;
   }
 
   private resetFrame(): void {
@@ -233,22 +252,27 @@ function shell(webview: vscode.Webview, assets: vscode.Uri): string {
   const nonce = randomUUID().replaceAll("-", "");
   const script = webview.asWebviewUri(vscode.Uri.joinPath(assets, "main.js"));
   const style = webview.asWebviewUri(vscode.Uri.joinPath(assets, "style.css"));
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${webview.cspSource}; img-src ${webview.cspSource}; connect-src 'none'; font-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none';"><link rel="stylesheet" href="${style}"></head><body><main id="app" aria-live="polite"></main><script nonce="${nonce}" src="${script}"></script></body></html>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${webview.cspSource}; img-src ${webview.cspSource}; connect-src 'none'; font-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none';"><link rel="stylesheet" href="${style}"></head><body><main id="app"></main><script nonce="${nonce}" src="${script}"></script></body></html>`;
 }
 
+/** Drops whole records, the most numerous kinds first, until the frame fits. */
 function boundedModel(model: DisplayModel): DisplayModel {
-  const nodes = [...model.nodes];
+  const requests = [...model.requests];
+  const startup = [...model.startup];
+  const routes = [...model.routes];
+  const components = [...model.components];
   let edges = [...model.edges];
-  const events = [...model.events];
-  let clippedNodes = model.quality.clippedNodes;
-  let clippedEdges = model.quality.clippedEdges;
-  let clippedEvents = model.quality.clippedEvents;
+  let detail = model.detail;
+  let { clippedNodes, clippedEdges, clippedEvents } = model.quality;
   const build = (): DisplayModel =>
     Object.freeze({
       ...model,
-      nodes: Object.freeze([...nodes]),
+      requests: Object.freeze([...requests]),
+      startup: Object.freeze([...startup]),
+      routes: Object.freeze([...routes]),
+      components: Object.freeze([...components]),
       edges: Object.freeze([...edges]),
-      events: Object.freeze([...events]),
+      detail,
       quality: Object.freeze({
         ...model.quality,
         clippedNodes,
@@ -257,24 +281,18 @@ function boundedModel(model: DisplayModel): DisplayModel {
       }),
     });
   while (Buffer.byteLength(JSON.stringify(build())) > MAX_MODEL_BYTES) {
-    if (events.length > 0) {
-      events.pop();
-      clippedEvents++;
-      continue;
-    }
-    if (edges.length > 0) {
-      edges.pop();
-      clippedEdges++;
-      continue;
-    }
-    const removed = nodes.pop();
-    if (!removed) return build();
-    clippedNodes++;
-    const before = edges.length;
-    edges = edges.filter(
-      (edge) => edge.from !== removed.id && edge.to !== removed.id,
-    );
-    clippedEdges += before - edges.length;
+    if (requests.pop() || startup.pop()) clippedEvents++;
+    else if (edges.pop()) clippedEdges++;
+    else if (routes.pop()) clippedNodes++;
+    else if (components.pop()) clippedNodes++;
+    else if (detail) detail = null;
+    else break;
   }
+  const kept = new Set(components.map((node) => node.id));
+  const joined = edges.filter(
+    (edge) => kept.has(edge.from) && kept.has(edge.to),
+  );
+  clippedEdges += edges.length - joined.length;
+  edges = joined;
   return build();
 }

@@ -13,14 +13,21 @@ import {
 } from "node:fs/promises";
 import { join, resolve, dirname } from "node:path";
 import { discover } from "../../src/discovery/discover";
-import { prepareLaunch, redirectsNpm } from "../../src/launch/preflight";
+import {
+  GeneratedFileError,
+  generatedFileMessage,
+  prepareLaunch,
+  redirectsNpm,
+} from "../../src/launch/preflight";
 import { resolveDeno, verifyDeno, inside } from "../../src/launch/executable";
 import {
   credentials,
   applicationEnvironment,
 } from "../../src/launch/credentials";
 import {
+  FRAMEWORK_VERSION,
   entryMatches,
+  entryPort,
   taskMatches,
   runnerMatches,
   scriptMatches,
@@ -34,6 +41,15 @@ import {
 } from "../../src/launch/process-group";
 import { preparedNodeProject, preparedProject } from "../fixtures/projects";
 import recipes from "../../.tmp/artifacts/recipes.json";
+import release from "../../scripts/framework-release.json";
+/** Rejects unless preparation names this generated file (and port, if any). */
+const refuses =
+  (file: string, port: number | null = null) =>
+  (error: unknown) =>
+    error instanceof GeneratedFileError &&
+    error.message === "PREPARATION_FAILED" &&
+    error.file === file &&
+    error.port === port;
 test("preflight validates the entire scope and detects changed or custom recipes", async () => {
   const f = await preparedProject(true);
   try {
@@ -48,7 +64,7 @@ test("preflight validates the entire scope and detects changed or custom recipes
     const runner = join(f.root, "scripts/dev.ts"),
       original = await readFile(runner, "utf8");
     await writeFile(runner, original + "// custom");
-    await assert.rejects(prepareLaunch(p, f.port));
+    await assert.rejects(prepareLaunch(p, f.port), refuses("scripts/dev.ts"));
     await writeFile(runner, original);
     const file = join(f.root, "apps/worker/deno.json"),
       text = await readFile(file, "utf8");
@@ -56,15 +72,35 @@ test("preflight validates the entire scope and detects changed or custom recipes
       file,
       JSON.stringify({ tasks: { start: "echo surprise" } }),
     );
-    await assert.rejects(prepareLaunch(p, f.port));
+    const sibling = refuses('the "start" Deno task in apps/worker');
+    await assert.rejects(prepareLaunch(p, f.port), sibling);
+    // Before 0.14.1 a sibling's start had no NODE_ENV.
+    await writeFile(file, text.replace("NODE_ENV=production ", ""));
+    await assert.rejects(prepareLaunch(p, f.port), sibling);
     await writeFile(file, text);
+    const root = join(f.root, "deno.json"),
+      rootText = await readFile(root, "utf8");
+    await writeFile(root, rootText.replace("scripts/dev.ts", "scripts/x.ts"));
+    await assert.rejects(
+      prepareLaunch(p, f.port),
+      refuses('the root "dev" Deno task'),
+    );
+    await writeFile(root, rootText.replace('"dev":', '"predev":"x","dev":'));
+    await assert.rejects(
+      prepareLaunch(p, f.port),
+      (error) => !(error instanceof GeneratedFileError),
+    );
+    await writeFile(root, rootText);
     const entry = join(f.root, "apps/api/main.dev.ts"),
       entryText = await readFile(entry, "utf8");
     await writeFile(
       entry,
       entryText.replace(`port: ${f.port},`, "port: 49191,"),
     );
-    await assert.rejects(prepareLaunch(p, f.port));
+    await assert.rejects(
+      prepareLaunch(p, f.port),
+      refuses("apps/api/main.dev.ts", 49191),
+    );
     await writeFile(entry, entryText);
     await writeFile(
       join(f.root, "apps/api/src/discovery/services.ts"),
@@ -85,6 +121,10 @@ test("standalone requires explicit matching port and prepared Deno task", async 
   try {
     const p = (await discover([f.root])).projects[0]!;
     assert.equal((await prepareLaunch(p, f.port)).member, null);
+    await assert.rejects(
+      prepareLaunch(p, f.port + 1),
+      refuses("main.dev.ts", f.port),
+    );
     const file = join(f.root, "deno.json");
     const original = JSON.parse(await readFile(file, "utf8")) as Record<
       string,
@@ -252,7 +292,12 @@ test("Node preflight compares the scripts, entry and runner, and requires an ins
         [join(dir, "main.dev.ts"), (t) => t.replace("4919", "4918") + " "],
         [
           join(dir, "package.json"),
-          (t) => t.replace('"tsx main.dev.ts"', '"tsx watch main.dev.ts"'),
+          (t) => t.replace('"tsx --import', '"tsx watch --import'),
+        ],
+        // What the CLI wrote before 0.14.1.
+        [
+          join(dir, "package.json"),
+          (t) => t.replace(recipes.node.devScript, "tsx main.dev.ts"),
         ],
         ...(workspace
           ? ([
@@ -292,6 +337,7 @@ test("Node preflight compares the scripts, entry and runner, and requires an ins
       ];
       for (const [path, edit] of edits) {
         const text = await readFile(path, "utf8");
+        assert.notEqual(edit(text), text, path);
         await writeFile(path, edit(text));
         await assert.rejects(
           prepareLaunch(project, fixture.port),
@@ -439,12 +485,122 @@ test("recipe matchers cover the Node catalog", () => {
   );
   assert.ok(runnerMatches(recipes.node.runner[0]!, "node"));
   assert.equal(runnerMatches(recipes.node.runner[0]!), false);
-  assert.ok(scriptMatches("tsx main.dev.ts", true));
+  assert.ok(scriptMatches(recipes.node.devScript, true));
   for (const sibling of recipes.node.siblingScripts)
     assert.ok(scriptMatches(sibling, false), sibling);
   assert.equal(scriptMatches("tsx watch main.ts", false), false);
-  assert.equal(scriptMatches("tsx main.dev.ts", false), false);
+  assert.equal(scriptMatches(recipes.node.devScript, false), false);
+  assert.equal(scriptMatches("tsx main.dev.ts", true), false);
   assert.equal(scriptMatches(1, false), false);
+});
+test("a script may name its own dotenv path, and nothing else may differ", () => {
+  const { devScript, siblingScripts } = recipes.node;
+  const task = recipes.tasks.find((t) => t.includes("--env-file"))!;
+  const start = recipes.siblingTasks.find((t) => t.includes("--env-file"))!;
+  const forms: [string, (text: string) => boolean][] = [
+    [devScript, (t) => scriptMatches(t, true)],
+    [siblingScripts[0]!, (t) => scriptMatches(t, false)],
+    [task, (t) => taskMatches(t, true)],
+    [start, (t) => taskMatches(t, false)],
+  ];
+  for (const [text, matches] of forms) {
+    const at = (path: string) => text.replace("=.env ", `=${path} `);
+    assert.ok(at("x") !== text, text);
+    for (const path of [
+      ".env",
+      "config/dev.env",
+      ".env.local",
+      "a_b-c.1/example",
+    ])
+      assert.ok(matches(at(path)), at(path));
+    for (const path of [
+      "",
+      "/etc/env",
+      "../.env",
+      "./.env",
+      "config/../../.env",
+      "config//.env",
+      "config/",
+      ".env.example",
+      ".env.EXAMPLE",
+      "a;id",
+      "$(id)",
+      "`id`",
+      "$HOME/.env",
+      '"a"',
+      "a\\b",
+      "a&b",
+      ".env --eval=x",
+      ".env --require ./x.cjs",
+    ])
+      assert.equal(matches(at(path)), false, at(path));
+    assert.equal(matches(text.replace("env-file", "env-fil")), false);
+  }
+  // `setu devtool enable` writes one flag per configured file, on Node only.
+  const flag = "--env-file-if-exists=.env ";
+  const twice = (text: string) =>
+    text.replace(flag, "--env-file-if-exists=.env.local " + flag);
+  assert.ok(scriptMatches(twice(devScript), true));
+  assert.equal(scriptMatches(twice(siblingScripts[0]!), false), false);
+  assert.equal(
+    scriptMatches(
+      devScript.replace(flag, flag + "--env-file-if-exists=../x "),
+      true,
+    ),
+    false,
+  );
+  assert.equal(scriptMatches(devScript.replace(flag, ""), true), false);
+  assert.equal(
+    taskMatches(
+      task.replace("--env-file=.env", "--env-file=a --env-file=b"),
+      true,
+    ),
+    false,
+  );
+});
+test("a refused generated file is named with what to do about it", () => {
+  assert.equal(FRAMEWORK_VERSION, release.packages[0]!.version);
+  const entry = recipes.standalone[0]!;
+  assert.equal(entryPort(entry, false), 49191);
+  assert.equal(entryPort(entry.replace("49191,", "5000,"), false), 5000);
+  // A port no launch accepts would only be refused again.
+  for (const [port, found] of [
+    [1023, null],
+    [1024, 1024],
+    [65535, 65535],
+    [65536, null],
+    [99999, null],
+  ] as const)
+    assert.equal(entryPort(entry.replace("49191,", `${port},`), false), found);
+  assert.equal(entryPort(entry + "// edited", false), null);
+  assert.equal(entryPort("custom", false), null);
+  assert.equal(entryPort(recipes.node.member[0]!, true, "node"), 49191);
+  const stale = generatedFileMessage(
+    new GeneratedFileError("main.dev.ts"),
+    4919,
+    false,
+  );
+  assert.match(
+    stale,
+    /^Not launched: main\.dev\.ts is not what Setu-TS 0\.14\.1 generates\./,
+  );
+  assert.match(stale, /setu devtool enable/);
+  assert.equal(
+    generatedFileMessage(
+      new GeneratedFileError("main.dev.ts", 4920),
+      4919,
+      false,
+    ),
+    "Not launched: main.dev.ts uses diagnostics port 4920, not 4919. Launch again and enter 4920.",
+  );
+  assert.match(
+    generatedFileMessage(
+      new GeneratedFileError("apps/api/main.dev.ts", 4920),
+      4919,
+      true,
+    ),
+    /uses diagnostics port 4920, but setu\.workspace\.json says 4919/,
+  );
 });
 test("npm settings that redirect which script runs are recognised in any spelling", () => {
   for (const text of [

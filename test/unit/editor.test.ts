@@ -105,12 +105,32 @@ test("standalone confirmation cancels, detects changed recipes and requires an e
     editor.state.confirmation = undefined;
     await editor.commands.executeCommand("setuDevtool.launch");
     assert.equal(editor.state.errors.length, 0);
+    // A wrong port, and an entry another release wrote, each say so.
+    editor.state.input = String(fixture.port + 1);
+    await editor.commands.executeCommand("setuDevtool.launch");
+    assert.match(
+      editor.state.errors.at(-1) ?? "",
+      new RegExp(`main\\.dev\\.ts uses diagnostics port ${fixture.port}, not`),
+    );
+    editor.state.input = String(fixture.port);
+    const entry = join(fixture.root, "main.dev.ts"),
+      entryText = await readFile(entry, "utf8");
+    await writeFile(entry, entryText.replace("cli@0.14.1", "cli@0.12.0"));
+    await editor.commands.executeCommand("setuDevtool.launch");
+    assert.match(
+      editor.state.errors.at(-1) ?? "",
+      /^Not launched: main\.dev\.ts is not what Setu-TS 0\.14\.1 generates/,
+    );
+    await writeFile(entry, entryText);
+    editor.state.errors = [];
     const path = join(fixture.root, "deno.json"),
       text = await readFile(path, "utf8");
     editor.state.confirmation = "Launch";
     editor.state.onConfirm = () => writeFile(path, text + " ");
     await editor.commands.executeCommand("setuDevtool.launch");
     assert.equal(editor.state.errors.length, 1);
+    // Nothing generated differs here, so the general advice stands.
+    assert.match(editor.state.errors[0] ?? "", /setuDevtool\.denoPath/);
     await writeFile(path, text);
     editor.state.onConfirm = async () => {};
     editor.state.errors = [];

@@ -94,6 +94,7 @@ test("renderer protocol admits every allowlisted action", () => {
     "architecture",
     "security",
     "framework-contract",
+    "names",
   ] as const)
     assert.equal(
       request(

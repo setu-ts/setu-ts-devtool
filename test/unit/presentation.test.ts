@@ -1,127 +1,347 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type {
-  DiagnosticsBatch,
-  DiagnosticsEvent,
-  DiagnosticsSnapshot,
-} from "@setu-ts/common";
 import { Capture } from "../../src/model/capture";
 import { presentation } from "../../src/model/presentation";
+import type { DisplayDetail } from "../../src/model/presentation";
+import { Application, NODES } from "../fixtures/application";
 
-const snapshot: DiagnosticsSnapshot = {
-  version: 1,
-  instanceId: "instance",
-  state: "running",
-  failureCode: null,
-  nodes: [
-    {
-      id: "p1",
-      kind: "plugin",
-      label: "<script>alert(1)</script>",
-      version: "1",
-    },
-    { id: "r1", kind: "route", method: "GET" },
-  ],
-  edges: [{ from: "p1", to: "r1", kind: "provides" }],
-  truncated: true,
-  droppedEvents: 3,
+const steps = (detail: DisplayDetail | null) => {
+  assert.equal(detail?.kind, "request");
+  return detail.steps;
 };
-const event: DiagnosticsEvent = {
-  sequence: 1,
-  operationId: "op1",
-  parentOperationId: "missing",
-  kind: "request",
-  stage: "request",
-  nodeId: "missing",
-  outcome: "ok",
-  atMs: null,
-  durationMs: null,
-};
-function batch(events: DiagnosticsEvent[]): DiagnosticsBatch {
-  return {
-    version: 1,
-    instanceId: "instance",
-    events,
-    next: events.at(-1)?.sequence ?? 0,
-    lost: 0,
-    closed: false,
-  };
-}
 
-test("presentation creates owned bounded display records and keeps partial capture explicit", () => {
-  const capture = new Capture();
-  capture.setSnapshot(snapshot);
-  capture.append(batch([event]), capture.revision);
+test("an empty capture has no state, records or selection", () => {
+  const model = presentation(new Capture(), {}, "e1");
+  assert.equal(model.state, null);
+  assert.equal(model.detail, null);
+  assert.deepEqual(model.requests, []);
+  assert.deepEqual(model.page, {
+    filter: "",
+    component: 0,
+    components: 1,
+    route: 0,
+    routes: 1,
+    request: 0,
+    requests: 1,
+  });
+});
+
+test("requests are listed newest first with the route their handler names", () => {
+  const { capture } = new Application()
+    .request("op1", "r1", 200, 10)
+    .request("op2", "r3", 201, 5)
+    .request("op3", null, 404, 1)
+    .request("op4", "r2", 500, 20)
+    // A handler without a route: a protocol dispatch.
+    .event({
+      parentOperationId: "op5",
+      kind: "handler",
+      stage: "websocket-upgrade",
+    })
+    .event({ operationId: "op5" });
   const model = presentation(capture);
-  assert.ok(Object.isFrozen(model));
-  assert.ok(Object.isFrozen(model.nodes));
-  assert.equal(model.nodes[0]?.label, "<script>alert(1)</script>");
-  assert.equal(model.events[0]?.unresolvedParent, true);
-  assert.equal(model.events[0]?.unresolvedNode, true);
-  assert.equal(model.events[0]?.atMs, null);
-  assert.deepEqual(model.quality, {
+  assert.ok(Object.isFrozen(model) && Object.isFrozen(model.requests));
+  assert.deepEqual(
+    model.requests.map((r) => [
+      r.operationId,
+      r.method,
+      r.route,
+      r.reached,
+      r.status,
+      r.failed,
+    ]),
+    [
+      ["op5", null, null, "handler", null, false],
+      ["op4", "POST", "/orders", "handler", 500, true],
+      ["op3", null, null, "none", 404, false],
+      ["op2", "GET", null, "handler", 201, false],
+      ["op1", "GET", "/orders", "handler", 200, false],
+    ],
+  );
+  assert.equal(model.requests[3]?.routeId, "r3");
+  assert.equal(model.totals.requests, 5);
+  assert.equal(model.totals.plugins, 2);
+  assert.equal(model.totals.routes, 3);
+  assert.equal(model.totals.unnamedRoutes, 1);
+  assert.equal(model.totals.unnamedComponents, 0);
+});
+
+test("a request whose steps were lost does not claim to have missed its handler", () => {
+  const { capture } = new Application().event({ operationId: "op1" }, 3);
+  const model = presentation(capture);
+  assert.equal(model.requests[0]?.reached, "unknown");
+  assert.equal(model.quality.frameworkLost, 3);
+  // Steps still waiting for their request are counted, not shown.
+  const { capture: open } = new Application()
+    .event({ parentOperationId: "op9", kind: "handler", stage: "handler" })
+    .event({ parentOperationId: "op9", kind: "middleware", stage: "global" });
+  assert.equal(presentation(open).quality.unfinished, 1);
+  assert.deepEqual(presentation(open).requests, []);
+});
+
+test("a selected request nests its steps by time and marks the one that failed", () => {
+  const app = new Application().request("op1", "r2", 500, 100);
+  const model = presentation(app.capture, {}, "e4");
+  assert.deepEqual(
+    steps(model.detail).map((s) => [
+      s.stage,
+      s.label,
+      s.depth,
+      s.result,
+      s.offsetMs,
+      Math.round(s.durationMs ?? -1),
+    ]),
+    [
+      ["global", "logging", 0, "error", 10, 80],
+      ["global", "auth", 1, "error", 20, 60],
+      ["handler", null, 2, "raised", 30, 40],
+    ],
+  );
+  // The selection survives a filter that hides its row.
+  const hidden = presentation(app.capture, { filter: "nothing" }, "e4");
+  assert.equal(hidden.requests.length, 0);
+  assert.equal(hidden.detail?.kind, "request");
+});
+
+test("steps that follow each other are siblings, even when they start together", () => {
+  const at = (parentOperationId: string) => ({ parentOperationId });
+  const { capture } = new Application()
+    .event({ ...at("op1"), stage: "request-hook", atMs: 5, durationMs: 0 })
+    .event({
+      ...at("op1"),
+      kind: "middleware",
+      stage: "route",
+      nodeId: "m2",
+      outcome: "short-circuit",
+      atMs: 5,
+      durationMs: 2,
+    })
+    .event({
+      ...at("op1"),
+      kind: "middleware",
+      stage: "global",
+      outcome: "downstream-skipped",
+      atMs: 5,
+      durationMs: 3,
+    })
+    .event({ ...at("op1"), stage: "response-hook", atMs: null })
+    .event({ operationId: "op1", atMs: 4, durationMs: 6 });
+  assert.deepEqual(
+    steps(presentation(capture, {}, "e5").detail).map((s) => [
+      s.stage,
+      s.depth,
+      s.result,
+      s.offsetMs,
+    ]),
+    [
+      ["response-hook", 0, "ok", null],
+      ["request-hook", 0, "ok", 1],
+      ["global", 0, "skipped", 1],
+      ["route", 1, "stopped", 1],
+    ],
+  );
+});
+
+test("a request shows at most 100 steps and says how many it left out", () => {
+  const app = new Application();
+  for (let i = 0; i < 130; i++)
+    app.event({ parentOperationId: "op1", kind: "middleware", atMs: i });
+  app.event({ operationId: "op1" });
+  const { detail } = presentation(app.capture, {}, "e131");
+  assert.equal(steps(detail).length, 100);
+  assert.equal(detail?.kind === "request" && detail.clippedSteps, 30);
+});
+
+test("routes count the captured requests, failures and slowest time", () => {
+  const { capture } = new Application()
+    .request("op1", "r1", 200, 10)
+    .request("op2", "r1", 503, 40)
+    .event({
+      parentOperationId: "op3",
+      kind: "handler",
+      stage: "handler",
+      nodeId: "r1",
+    })
+    .event({ operationId: "op3", durationMs: null });
+  const model = presentation(capture, {}, "r1");
+  assert.deepEqual(
+    model.routes.map((r) => [r.id, r.requests, r.failed, r.slowestMs]),
+    [
+      ["r1", 3, 1, 40],
+      ["r2", 0, 0, null],
+      ["r3", 0, 0, null],
+    ],
+  );
+  assert.deepEqual(model.detail, { kind: "route", route: model.routes[0] });
+});
+
+test("startup lists the lifecycle steps in order, untimed ones included", () => {
+  const { capture } = new Application()
+    .event({ kind: "lifecycle", stage: "resolve", atMs: null })
+    .event({ kind: "lifecycle", stage: "register", nodeId: "p1", atMs: 1 })
+    .event({ kind: "lifecycle", stage: "init", outcome: "error", atMs: 2 });
+  assert.deepEqual(
+    presentation(capture).startup.map((p) => [
+      p.stage,
+      p.label,
+      p.outcome,
+      p.atMs,
+    ]),
+    [
+      ["resolve", null, "ok", null],
+      ["register", "config", "ok", 1],
+      ["init", null, "error", 2],
+    ],
+  );
+});
+
+test("a selected component lists its relationships in both directions", () => {
+  const { capture } = new Application();
+  const relations = (id: string) => {
+    const { detail } = presentation(capture, {}, id);
+    assert.equal(detail?.kind, "node");
+    return detail.relations.map((r) => [r.direction, r.kind, r.label]);
+  };
+  assert.deepEqual(relations("c2"), [
+    ["in", "provides", "config"],
+    ["in", "owns", "config"],
+    ["in", "requires", "orders"],
+  ]);
+  assert.deepEqual(relations("p2"), [
+    ["out", "requires", "config-store"],
+    ["out", "optional", "metrics"],
+    ["out", "owns", "/orders"],
+  ]);
+  assert.equal(presentation(capture, {}, "gone").detail, null);
+  const dangling = new Application(NODES.slice(0, 1), [
+    { from: "p1", to: "c404", kind: "requires" },
+  ]);
+  const { detail } = presentation(dangling.capture, {}, "p1");
+  assert.equal(
+    detail?.kind === "node" && detail.relations[0]?.nodeKind,
+    "unknown",
+  );
+});
+
+test("the filter finds what the panel shows, literally and ignoring case", () => {
+  const { capture } = new Application()
+    .request("op1", "r1", 200, 10)
+    .request("op2", "r3", 200, 5)
+    .request("op3", null, 404, 1)
+    .request("op4", "r2", 500, 20);
+  const found = (filter: string) =>
+    presentation(capture, { filter }).requests.map((r) => r.operationId);
+  assert.deepEqual(found("404"), ["op3"]);
+  assert.deepEqual(found("post /ORDERS"), ["op4"]);
+  assert.deepEqual(found("Route r3"), ["op2"]);
+  assert.deepEqual(found("did not reach"), ["op3"]);
+  assert.deepEqual(found("failed"), ["op4"]);
+  assert.deepEqual(found("op1"), ["op1"]);
+  assert.deepEqual(found(".*"), []);
+  const shown = (filter: string) => {
+    const model = presentation(capture, { filter });
+    return [...model.components, ...model.routes].map((n) => n.id);
+  };
+  assert.deepEqual(shown("config"), ["p1", "c2"]);
+  assert.deepEqual(shown("GET"), ["r1", "r3"]);
+  assert.deepEqual(shown("route r3"), ["r3"]);
+  assert.equal(
+    presentation(capture, { filter: "x".repeat(300) }).page.filter.length,
+    256,
+  );
+});
+
+test("the filter matches notes, clipped names and startup steps as shown", () => {
+  const long = "x".repeat(200);
+  const app = new Application(
+    [
+      { id: "m1", kind: "middleware", position: 3, priority: 10 },
+      { id: "c1", kind: "capability", registered: false },
+      { id: "p1", kind: "plugin", label: long, version: "1.2.3" },
+      { id: "r1", kind: "route", method: "GET", label: long },
+    ],
+    [],
+  );
+  for (let i = 0; i < 100; i++)
+    app.event({ kind: "lifecycle", stage: "register", nodeId: "p1" });
+  app.event({ kind: "lifecycle", stage: "init", outcome: "error" });
+  const shown = (filter: string) => {
+    const model = presentation(app.capture, { filter });
+    return [...model.components, ...model.routes].map((n) => n.id);
+  };
+  assert.deepEqual(shown("runs 3rd, priority 10"), ["m1"]);
+  assert.deepEqual(shown("not registered"), ["c1"]);
+  assert.deepEqual(shown("1.2.3"), ["p1"]);
+  assert.deepEqual(shown("x".repeat(159) + "…"), ["p1", "r1"]);
+  assert.deepEqual(shown("x".repeat(160)), []);
+  // Matched before the list is cut, and only what matches counts as cut.
+  const steps = (filter: string) => {
+    const { startup, quality } = presentation(app.capture, { filter });
+    return [startup.length, quality.clippedEvents];
+  };
+  assert.deepEqual(steps(""), [100, 1]);
+  assert.deepEqual(steps("initialize, failed"), [1, 0]);
+  assert.deepEqual(steps("nowhere"), [0, 0]);
+});
+
+test("lists are paged, and relationships stay within the shown page", () => {
+  const plugins = Array.from({ length: 102 }, (_, i) => ({
+    id: `p${i}`,
+    kind: "plugin" as const,
+  }));
+  const routes = Array.from({ length: 101 }, (_, i) => ({
+    id: `r${i}`,
+    kind: "route" as const,
+  }));
+  const app = new Application(
+    [...plugins, ...routes],
+    Array.from({ length: 306 }, (_, i) => ({
+      from: `p${i % 102}`,
+      to: `p${(i + 1) % 102}`,
+      kind: "requires" as const,
+    })),
+    { truncated: true, droppedEvents: 3 },
+  );
+  for (let i = 0; i < 105; i++) app.event({ operationId: `op${i}` });
+  for (let i = 0; i < 103; i++) app.event({ kind: "lifecycle", stage: "init" });
+  const first = presentation(app.capture);
+  assert.deepEqual(first.page, {
+    filter: "",
+    component: 0,
+    components: 2,
+    route: 0,
+    routes: 2,
+    request: 0,
+    requests: 2,
+  });
+  assert.equal(first.components.length, 100);
+  assert.equal(first.edges.length, 200);
+  assert.deepEqual(first.quality, {
     frameworkLost: 0,
     collectorDropped: 3,
     hostEvicted: 0,
     snapshotTruncated: true,
-    clippedNodes: 0,
-    clippedEdges: 0,
-    clippedEvents: 0,
+    unfinished: 0,
+    clippedNodes: 3,
+    clippedEdges: 97,
+    clippedEvents: 8,
   });
+  const last = presentation(app.capture, { nodePage: 9, eventPage: 1 });
+  assert.deepEqual(
+    [last.components[0]?.id, last.routes[0]?.id, last.requests.length],
+    ["p100", "r100", 5],
+  );
+  assert.equal(last.edges.length, 3);
 });
 
-test("presentation applies literal filters and pages without recursive graph traversal", () => {
-  const capture = new Capture();
-  capture.setSnapshot({
-    ...snapshot,
-    nodes: Array.from({ length: 102 }, (_, index) => ({
-      id: `p${index}`,
-      kind: "plugin" as const,
-      label: index === 101 ? "needle" : "ordinary",
-    })),
-    edges: Array.from({ length: 300 }, (_, index) => ({
-      from: `p${index % 102}`,
-      to: `p${(index + 1) % 102}`,
-      kind: "provides" as const,
-    })),
-  });
-  const first = presentation(capture);
-  assert.equal(first.nodes.length, 100);
-  assert.equal(first.quality.clippedNodes, 2);
-  assert.deepEqual(first.page, {
-    filter: "",
-    node: 0,
-    nodes: 2,
-    event: 0,
-    events: 1,
-  });
-  assert.equal(presentation(capture, { nodePage: 1 }).nodes[0]?.id, "p100");
-  assert.equal(first.edges.length, 200);
-  const filtered = presentation(capture, { filter: "needle" });
-  assert.equal(filtered.nodes.length, 1);
-  assert.equal(filtered.nodes[0]?.id, "p101");
-  assert.equal(presentation(capture, { filter: "[" }).nodes.length, 0);
-});
-
-test("presentation clips labels, exposes node details and handles an empty capture", () => {
-  const capture = new Capture();
-  assert.equal(presentation(capture).state, null);
-  capture.setSnapshot({
-    ...snapshot,
-    nodes: [
-      { id: "c1", kind: "capability", registered: false },
-      {
-        id: "m1",
-        kind: "middleware",
-        priority: 2,
-        position: 4,
-        label: "x".repeat(200),
-      },
-    ],
-  });
-  assert.equal(presentation(capture, { nodePage: 1 }).nodes.length, 2);
-  const model = presentation(capture);
-  assert.equal(model.nodes[0]?.registered, false);
-  assert.equal(model.nodes[1]?.detail, "2 · 4");
-  assert.match(model.nodes[1]?.label ?? "", /…$/);
+test("labels are clipped and otherwise passed on as they are", () => {
+  const { capture } = new Application([
+    { id: "p1", kind: "plugin", label: "<script>alert(1)</script>" },
+    { id: "m1", kind: "middleware", label: "x".repeat(200), position: 4 },
+  ]);
+  const [script, long] = presentation(capture).components;
+  assert.equal(script?.label, "<script>alert(1)</script>");
+  assert.equal(long?.label?.length, 160);
+  assert.match(long?.label ?? "", /…$/);
+  assert.equal(long?.position, 4);
 });

@@ -1,238 +1,572 @@
-import { test } from "node:test";
+import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { Capture } from "../../src/model/capture";
+import { presentation } from "../../src/model/presentation";
+import type { DisplayModel } from "../../src/model/presentation";
+import { duration } from "../../webview/text";
+import { Application, NODES } from "../fixtures/application";
+// The page must exist before the panel script runs.
+import { page } from "./dom";
+import type { Element } from "./dom";
+import "../../webview/main";
 
-class Element {
-  textContent = "";
-  className = "";
-  tabIndex = 0;
-  type = "";
-  placeholder = "";
-  value = "";
-  disabled = false;
-  readonly children: Element[] = [];
-  readonly listeners = new Map<string, () => void>();
-  append(...values: Element[]): void {
-    this.children.push(...values);
+assert.deepEqual(page.messages.shift(), {
+  kind: "ready",
+  version: 1,
+  generation: "",
+});
+
+/** Stands in for the panel host: applies messages, answers with frames. */
+class Host {
+  capture = new Capture();
+  page = {};
+  selected: string | null = null;
+  sample = false;
+  frame = 0;
+  send(change?: (model: DisplayModel) => DisplayModel): void {
+    for (const message of page.messages.splice(0)) {
+      if (message.kind === "select")
+        this.selected = message.id as string | null;
+      if (message.kind === "filter")
+        this.page = {
+          filter: message.text,
+          eventPage: message.eventPage,
+          nodePage: message.nodePage,
+        };
+    }
+    const model = presentation(this.capture, this.page, this.selected);
+    page.receive({
+      kind: "frame",
+      version: 1,
+      generation: "panel",
+      frame: ++this.frame,
+      revision: 0,
+      selected: this.selected,
+      sample: this.sample,
+      model: change ? change(model) : model,
+    });
+    const answer = page.messages.pop();
+    assert.equal(answer?.kind, "acknowledge");
+    assert.equal(answer?.frame, this.frame);
   }
-  replaceChildren(...values: Element[]): void {
-    this.children.length = 0;
-    this.children.push(...values);
-  }
-  addEventListener(kind: string, listener: () => void): void {
-    this.listeners.set(kind, listener);
-  }
-  setAttribute(name: string, value: string): void {
-    if (name === "class") this.className = value;
+  show(capture: Capture): void {
+    this.capture = capture;
+    this.send();
   }
 }
+let host = new Host();
+const app = page.app;
+const only = (query: string): Element => {
+  const found = app.find(query);
+  assert.equal(found.length, 1, `${query}: ${found.length}`);
+  return found[0]!;
+};
+const tab = (name: string): Element => {
+  const found = app.find(".tab").find((t) => t.dataset.tab === name);
+  assert.ok(found);
+  return found;
+};
+/** Opens a tab and lets the host answer whatever that asked. */
+const open = (name: string): void => {
+  tab(name).fire("click");
+  host.send();
+};
+const rows = (): Element[] =>
+  only(".view")
+    .find("tr")
+    .filter((r) => r.dataset.id);
+const cells = (row: Element | undefined): string[] =>
+  (row?.children ?? []).map((c) => c.textContent);
+const steps = (within: Element): string[] =>
+  within.find(".step-name").map((s) => s.textContent);
+const type = (text: string): void => {
+  const input = only("input");
+  input.value = text;
+  input.fire("input");
+};
+const sample = () =>
+  new Application()
+    .request("op1", "r1", 200, 10)
+    .request("op2", "r3", 422, 2)
+    .request("op3", null, 404, 0.3)
+    .request("op4", "r2", 500, 1240);
 
-function frame(overrides: Record<string, unknown> = {}) {
-  return {
-    kind: "frame",
+// A panel shown again starts over and takes the filter its host kept.
+host.page = { filter: "kept" };
+host.send();
+assert.equal(only("input").value, "kept");
+
+beforeEach(() => {
+  host = new Host();
+  page.messages.length = 0;
+  for (const name of ["startup", "composition", "routes", "requests"]) {
+    tab(name).fire("click");
+    type("");
+    host.send();
+  }
+});
+
+test("without an application the panel says how to start one", () => {
+  assert.equal(only("h1").textContent, "Setu-TS Inspection");
+  assert.equal(only(".state-name").textContent, "Not connected");
+  assert.equal(only(".counts").textContent, "");
+  for (const name of ["requests", "composition", "routes", "startup"]) {
+    open(name);
+    assert.match(only(".empty").textContent, /Run Setu-TS: Launch/);
+  }
+});
+
+test("requests show status, method, route, start and duration, newest first", () => {
+  host.show(sample().capture);
+  assert.equal(only(".state-name").textContent, "Running");
+  assert.equal(only(".counts").textContent, "2 plugins, 3 routes");
+  assert.equal(tab("requests").textContent, "Requests4");
+  assert.deepEqual(rows().map(cells), [
+    ["500", "POST", "/orders", "1.00 s", "1.24 s", ""],
+    ["404", "–", "Did not reach a handler", "1.00 s", "0.30 ms", ""],
+    ["422", "GET", "Route r3", "1.00 s", "2.0 ms", ""],
+    ["200", "GET", "/orders", "1.00 s", "10.0 ms", ""],
+  ]);
+  assert.deepEqual(
+    rows().map((r) => r.children[0]?.className.split(" ").at(-1)),
+    ["bad", "warn", "warn", "good"],
+  );
+  assert.match(only(".hint").textContent, /^1 name is hidden .* approves it/);
+  app.button("How to show names").fire("click");
+  assert.equal(page.messages.at(-1)?.topic, "names");
+});
+
+test("a selected request shows where its time went and which step failed", () => {
+  host.show(sample().capture);
+  assert.equal(only(".pane").hidden, true);
+  rows()[0]?.fire("click");
+  host.send();
+  assert.equal(rows()[0]?.attributes.get("aria-selected"), "true");
+  assert.equal(rows()[1]?.attributes.get("aria-selected"), "false");
+  const pane = only(".pane");
+  assert.equal(pane.hidden, false);
+  assert.equal(pane.find("h2")[0]?.textContent, "POST /orders");
+  assert.deepEqual(steps(pane), [
+    "Request",
+    "logging",
+    "auth",
+    "Handler, failed",
+  ]);
+  const fills = pane.find("i");
+  assert.deepEqual(
+    fills.map((f) => f.className),
+    ["request", "middleware", "middleware", "bad"],
+  );
+  assert.equal(Math.round(parseFloat(fills[3]?.style.left ?? "")), 30);
+  assert.equal(Math.round(parseFloat(fills[3]?.style.width ?? "")), 40);
+  // The pane belongs to its tab and is there again on return.
+  open("composition");
+  assert.equal(only(".pane").hidden, true);
+  open("requests");
+  assert.equal(only(".pane").hidden, false);
+  app.button("×").fire("click");
+  host.send();
+  assert.equal(only(".pane").hidden, true);
+});
+
+test("steps are named by what they are and how they ended", () => {
+  const { capture } = new Application()
+    .event({
+      parentOperationId: "op1",
+      kind: "middleware",
+      stage: "route",
+      outcome: "short-circuit",
+      atMs: 1,
+      durationMs: 1,
+    })
+    .event({
+      parentOperationId: "op1",
+      kind: "middleware",
+      stage: "global",
+      nodeId: "m9",
+      outcome: "downstream-skipped",
+      atMs: 0.5,
+      durationMs: 2,
+    })
+    .event({ parentOperationId: "op1", stage: "response-hook", atMs: 3 })
+    .event({ operationId: "op1", atMs: null, durationMs: null })
+    .event({ operationId: "op2", statusCode: 204 });
+  host.show(capture);
+  rows()[1]?.fire("click");
+  host.send();
+  assert.deepEqual(steps(only(".pane")), [
+    "Request",
+    "Middleware m9, had already responded",
+    "Middleware, ended the request",
+    "Response hooks",
+  ]);
+  assert.match(only(".pane").textContent, /No status in –/);
+  rows()[0]?.fire("click");
+  host.send();
+  assert.match(only(".pane").textContent, /reported no steps/);
+  host.send((model) => ({
+    ...model,
+    detail:
+      model.detail?.kind === "request"
+        ? { ...model.detail, clippedSteps: 7 }
+        : null,
+  }));
+  assert.match(only(".pane").textContent, /7 more steps not shown/);
+});
+
+test("rows keep their elements, so focus and position survive new frames", () => {
+  const application = sample();
+  host.show(application.capture);
+  const [first, second] = rows();
+  assert.equal(first?.fire("keydown", { key: "ArrowDown" }), true);
+  assert.equal(page.focused, second);
+  second?.fire("keydown", { key: "ArrowUp" });
+  assert.equal(page.focused, first);
+  assert.equal(first?.fire("keydown", { key: "a" }), false);
+  first?.fire("keydown", { key: "Enter" });
+  assert.equal(page.messages.at(-1)?.kind, "select");
+  application.request("op5", "r1", 200, 3);
+  host.send();
+  assert.equal(rows().length, 5);
+  assert.equal(rows()[1], first);
+  assert.equal(rows()[2], second);
+  // Cleared records leave.
+  application.capture.clear();
+  host.send();
+  assert.match(only(".empty").textContent, /^No requests yet/);
+});
+
+test("composition joins plugins to capabilities and follows the selection", () => {
+  host.show(sample().capture);
+  open("composition");
+  const [plugins, capabilities, middleware] = only(".view").find(".column");
+  const names = (column: Element | undefined) =>
+    column?.find(".name").map((n) => n.textContent);
+  assert.deepEqual(names(plugins), ["config", "orders"]);
+  // Next to its provider, before the one nobody provides.
+  assert.deepEqual(names(capabilities), ["config-store", "metrics"]);
+  assert.deepEqual(names(middleware), ["logging", "auth"]);
+  assert.deepEqual(
+    middleware?.find(".sub").map((s) => s.textContent),
+    ["Runs 1st, Priority 10", "Runs 2nd"],
+  );
+  assert.equal(capabilities?.find(".sub")[1]?.textContent, "Not registered");
+  // "owns" and "provides" between the same two share one line.
+  const lines = () =>
+    only(".wires").children.map((l) => l.className.split(" ").slice(1));
+  assert.deepEqual(lines().sort(), [["optional"], ["provides"], ["requires"]]);
+  plugins?.find("button")[0]?.fire("click");
+  host.send();
+  assert.deepEqual(lines().at(-1), ["provides", "lit"]);
+  assert.equal(only(".view").find(".dim").length, 6);
+  const pane = only(".pane");
+  assert.deepEqual(
+    pane.find("h3").map((h) => h.textContent),
+    ["Provides"],
+  );
+  pane.button("config-store").fire("click");
+  host.send();
+  assert.deepEqual(
+    only(".pane")
+      .find("h3")
+      .map((h) => h.textContent),
+    ["Provided by", "Required by"],
+  );
+  // A related route opens where routes are listed.
+  only(".view").button("orders2.0.0").fire("click");
+  host.send();
+  only(".pane").button("/orders").fire("click");
+  host.send();
+  assert.equal(tab("routes").attributes.get("aria-selected"), "true");
+  assert.equal(only(".pane").find("h2")[0]?.textContent, "GET /orders");
+});
+
+test("composition orders and names the unusual cases", () => {
+  const middleware = [11, undefined, 3, 23].map((position, i) => ({
+    id: `m${i}`,
+    kind: "middleware" as const,
+    ...(position === undefined ? {} : { position }),
+  }));
+  host.show(
+    new Application(
+      [
+        { id: "p1", kind: "plugin" },
+        { id: "p2", kind: "plugin" },
+        { id: "c1", kind: "capability" },
+        { id: "c2", kind: "capability" },
+        ...middleware,
+      ],
+      [
+        // The stronger relation wins, whichever comes first.
+        { from: "p1", to: "c1", kind: "optional" },
+        { from: "p1", to: "c1", kind: "consumes" },
+        { from: "p2", to: "c2", kind: "owns" },
+        { from: "p1", to: "c2", kind: "provides" },
+      ],
+    ).capture,
+  );
+  open("composition");
+  assert.match(only(".hint").textContent, /^8 names are hidden/);
+  const columns = only(".view").find(".column");
+  assert.deepEqual(
+    columns.map((c) => c.find(".name").map((n) => n.textContent)),
+    [
+      ["Plugin p1", "Plugin p2"],
+      ["Capability c2", "Capability c1"],
+      ["Middleware m2", "Middleware m0", "Middleware m3", "Middleware m1"],
+    ],
+  );
+  assert.deepEqual(
+    columns[2]?.find(".sub").map((s) => s.textContent),
+    ["Runs 3rd", "Runs 11th", "Runs 23rd", ""],
+  );
+  assert.deepEqual(
+    only(".wires")
+      .children.map((l) => l.className)
+      .sort(),
+    ["edge provides", "edge provides", "edge requires"],
+  );
+});
+
+test("a component without relationships, and more of them than fit", () => {
+  host.show(new Application(NODES.slice(0, 1), []).capture);
+  host.selected = "p1";
+  open("composition");
+  assert.match(only(".pane").textContent, /No declared relationships/);
+  host.send((model) => ({
+    ...model,
+    detail:
+      model.detail?.kind === "node"
+        ? { ...model.detail, clippedRelations: 4 }
+        : null,
+  }));
+  assert.match(only(".pane").textContent, /4 more relationships not shown/);
+});
+
+test("routes show their traffic, startup its steps", () => {
+  const application = sample();
+  for (const [stage, atMs, nodeId] of [
+    ["resolve", null, null],
+    ["register", 1, "p1"],
+    ["register", 2, "p9"],
+    ["init", 3, null],
+  ] as const)
+    application.event({
+      kind: "lifecycle",
+      stage,
+      atMs,
+      nodeId,
+      durationMs: atMs === null ? null : 1,
+      outcome: stage === "init" ? "error" : "ok",
+    });
+  host.show(application.capture);
+  open("routes");
+  assert.deepEqual(rows().map(cells), [
+    ["GET", "/orders", "1", "0", "10.0 ms"],
+    ["POST", "/orders", "1", "1", "1.24 s"],
+    ["GET", "Route r3", "1", "0", "2.0 ms"],
+  ]);
+  open("startup");
+  assert.deepEqual(steps(only(".view")), [
+    "Resolve plugins",
+    "Register config",
+    "Register plugin p9",
+    "Initialize, failed",
+  ]);
+  assert.match(only(".view").textContent, /measured steps took 3\.0 ms/);
+  assert.match(only(".view").textContent, /A dash means/);
+  type("register plugin");
+  host.send();
+  assert.deepEqual(steps(only(".view")), ["Register plugin p9"]);
+  // The time of the steps left over is not the startup's.
+  assert.doesNotMatch(only(".view").textContent, /measured steps took/);
+  type("nowhere");
+  host.send();
+  assert.match(only(".empty").textContent, /Nothing matches “nowhere”/);
+  type("");
+  host.send();
+  application.capture.clear();
+  host.send();
+  assert.match(only(".empty").textContent, /No startup steps/);
+});
+
+test("each tab keeps its own filter", () => {
+  host.show(sample().capture);
+  type("404");
+  assert.deepEqual(page.messages.at(-1), {
+    kind: "filter",
     version: 1,
     generation: "panel",
-    frame: 3,
-    revision: 0,
-    selected: null,
-    sample: false,
-    model: {
-      state: null,
-      failureCode: null,
-      nodes: [
-        {
-          id: "p1",
-          kind: "plugin",
-          label: null,
-          detail: "detail",
-          registered: null,
-        },
-      ],
-      edges: [],
-      events: [
-        {
-          id: "e1",
-          sequence: 1,
-          operationId: "op1",
-          parentOperationId: null,
-          kind: "request",
-          stage: "handler",
-          nodeId: "p1",
-          outcome: "ok",
-          atMs: null,
-          durationMs: null,
-          statusCode: null,
-          unresolvedParent: true,
-          unresolvedNode: false,
-        },
-      ],
-      quality: {
-        frameworkLost: 0,
-        collectorDropped: 0,
-        hostEvicted: 0,
-        snapshotTruncated: false,
-        clippedNodes: 0,
-        clippedEdges: 0,
-        clippedEvents: 0,
-      },
-      page: { filter: "", node: 0, nodes: 1, event: 0, events: 1 },
-    },
-    ...overrides,
-  };
-}
+    text: "404",
+    eventPage: 0,
+    nodePage: 0,
+  });
+  host.send();
+  assert.equal(rows().length, 1);
+  assert.equal(app.dataset.filter, "404");
+  open("routes");
+  assert.equal(only("input").value, "");
+  assert.equal(rows().length, 3);
+  type("nowhere");
+  host.send();
+  assert.match(only(".empty").textContent, /Nothing matches “nowhere”/);
+  open("requests");
+  assert.equal(only("input").value, "404");
+  assert.equal(rows().length, 1);
+  // A frame sent before the host saw the new text does not undo the typing.
+  type("5");
+  page.messages.length = 0;
+  host.send();
+  assert.equal(only("input").value, "5");
+});
 
-test("webview renders bounded graph/timeline controls through text nodes", async () => {
-  const root = new Element(),
-    messages: unknown[] = [];
-  let receive: ((event: { data: unknown }) => void) | undefined;
-  const globals = globalThis as unknown as {
-    document: {
-      getElementById(id: string): Element | null;
-      createElement(name: string): Element;
-      createElementNS(namespace: string, name: string): Element;
-    };
-    window: {
-      addEventListener(
-        kind: string,
-        listener: (event: { data: unknown }) => void,
-      ): void;
-    };
-    acquireVsCodeApi(): { postMessage(value: unknown): void };
-  };
-  globals.document = {
-    getElementById: (id) => (id === "app" ? root : null),
-    createElement: () => new Element(),
-    createElementNS: () => new Element(),
-  };
-  globals.window = {
-    addEventListener: (kind, listener) => {
-      if (kind === "message") receive = listener;
-    },
-  };
-  globals.acquireVsCodeApi = () => ({
-    postMessage: (value) => messages.push(value),
-  });
-  await import("../../webview/main.ts");
-  assert.deepEqual(messages[0], { kind: "ready", version: 1, generation: "" });
-  receive?.({ data: frame() });
-  assert.equal(root.children[0]?.textContent, "Setu-TS Inspection");
-  assert.equal(root.children[4]?.children[1]?.className, "topology");
-  assert.equal(
-    root.children[4]?.children[2]?.children[0]?.children[0]?.textContent,
-    "plugin p1 — detail",
+test("a late answer to another tab's filter leaves this tab's alone", () => {
+  host.show(sample().capture);
+  type("404");
+  host.send();
+  tab("composition").fire("click");
+  const forComposition = page.messages.splice(0);
+  tab("requests").fire("click");
+  const forRequests = page.messages.splice(0);
+  assert.equal(forRequests.at(-1)?.text, "404");
+  page.messages.push(...forComposition);
+  host.send();
+  assert.equal(app.dataset.filter, "");
+  assert.equal(only("input").value, "404");
+  page.messages.push(...forRequests);
+  host.send();
+  host.send();
+  assert.equal(only("input").value, "404");
+  assert.equal(rows().length, 1);
+});
+
+test("Stop clears every tab's filter, as the host does", () => {
+  host.show(sample().capture);
+  type("404");
+  open("routes");
+  type("GET");
+  host.send();
+  app.button("Stop application").fire("click");
+  host.page = {};
+  host.send();
+  assert.equal(only("input").value, "");
+  assert.equal(rows().length, 3);
+  open("requests");
+  assert.equal(only("input").value, "");
+  assert.equal(rows().length, 4);
+});
+
+test("the page says which record its details describe", () => {
+  host.show(sample().capture);
+  const [row] = rows();
+  row?.fire("click");
+  assert.equal(app.dataset.shown, "");
+  host.send();
+  assert.equal(app.dataset.shown, row?.dataset.id);
+  open("routes");
+  assert.equal(app.dataset.shown, "");
+});
+
+test("long lists are paged and each tab starts at its first page", () => {
+  const application = new Application(
+    Array.from({ length: 101 }, (_, i) => ({
+      id: `r${i}`,
+      kind: "route" as const,
+      label: `/r${i}`,
+    })).concat(
+      Array.from({ length: 101 }, (_, i) => ({
+        id: `p${i}`,
+        kind: "plugin",
+        label: `p${i}`,
+      })) as never[],
+    ),
+    [],
   );
-  assert.deepEqual(messages.at(-1), {
-    kind: "acknowledge",
-    version: 1,
-    generation: "panel",
-    frame: 3,
-  });
-  const filter = root.children[2]?.children[2] as Element;
-  filter.value = "plugin";
-  filter.listeners.get("input")?.();
-  assert.equal((messages.at(-1) as { kind: string }).kind, "filter");
-  root.children[4]?.children[2]?.children[0]?.children[0]?.listeners.get(
-    "click",
-  )?.();
-  assert.equal((messages.at(-1) as { kind: string }).kind, "select");
-  root.children[5]?.children[1]?.children[0]?.children[0]?.listeners.get(
-    "click",
-  )?.();
-  assert.equal((messages.at(-1) as { kind: string }).kind, "select");
-  root.children[7]?.children[1]?.listeners.get("click")?.();
-  assert.equal((messages.at(-1) as { kind: string }).kind, "documentation");
-  receive?.({
-    data: frame({
-      sample: true,
-      selected: "p1",
-      model: {
-        ...frame().model,
-        state: "running",
-        failureCode: "startup-failed",
-        edges: [{ from: "p1", to: "p1", kind: "depends-on" }],
-        page: { filter: "plugin", node: 1, nodes: 2, event: 0, events: 2 },
-      },
-    }),
-  });
-  assert.equal(
-    root.children[1]?.textContent,
-    "Sample data — no live connection",
+  for (let i = 0; i < 101; i++) application.event({ operationId: `op${i}` });
+  host.show(application.capture);
+  assert.equal(app.button("Previous").disabled, true);
+  app.button("Next").fire("click");
+  host.send();
+  assert.match(only(".pager").textContent, /Page 2 of 2/);
+  assert.equal(rows().length, 1);
+  assert.equal(app.button("Next").disabled, true);
+  app.button("Previous").fire("click");
+  host.send();
+  open("routes");
+  app.button("Next").fire("click");
+  host.send();
+  assert.deepEqual(
+    rows().map((r) => r.children[1]?.textContent),
+    ["/r100"],
   );
-  assert.match(root.children[2]?.textContent ?? "", /startup-failed/);
-  assert.match(root.children[5]?.children[3]?.textContent ?? "", /depends-on/);
-  assert.match(
-    root.children[7]?.children[1]?.textContent ?? "",
-    /registered unknown/,
-  );
-  root.children[5]?.children[4]?.children[0]?.listeners.get("click")?.();
-  assert.equal((messages.at(-1) as { kind: string }).kind, "filter");
-  receive?.({
-    data: frame({
-      frame: 5,
-      selected: "e1",
-      model: {
-        ...frame().model,
-        nodes: [],
-        edges: [{ from: "missing", to: "p1", kind: "provides" }],
-        events: [
-          {
-            ...frame().model.events[0],
-            parentOperationId: "op0",
-            nodeId: "p1",
-            atMs: 10,
-            durationMs: 4,
-            statusCode: 200,
-            unresolvedParent: false,
-            unresolvedNode: false,
-          },
-        ],
-        page: { filter: "plugin", node: 0, nodes: 1, event: 0, events: 2 },
-      },
-    }),
+  open("composition");
+  assert.match(only(".pager").textContent, /Page 1 of 2/);
+  app.button("Next").fire("click");
+  host.send();
+  assert.equal(only(".view").find(".node").length, 1);
+});
+
+test("tabs move with the arrow keys", () => {
+  tab("requests").fire("keydown", { key: "ArrowLeft" });
+  assert.equal(page.focused, tab("startup"));
+  assert.equal(tab("startup").tabIndex, 0);
+  assert.equal(tab("requests").tabIndex, -1);
+  tab("startup").fire("keydown", { key: "ArrowRight" });
+  assert.equal(page.focused, tab("requests"));
+  tab("requests").fire("keydown", { key: "x" });
+  assert.equal(tab("requests").attributes.get("aria-selected"), "true");
+});
+
+test("losses, failures and sample data are stated plainly", () => {
+  const { capture } = new Application([], [], {
+    state: "failed",
+    failureCode: "startup-failed",
+    truncated: true,
   });
-  assert.match(
-    root.children[6]?.children[1]?.textContent ?? "",
-    /operation op1/,
+  host.sample = true;
+  host.show(capture);
+  assert.equal(only(".sample").hidden, false);
+  assert.equal(only(".state-name").textContent, "Failed: startup failed");
+  assert.equal(only("summary").textContent, "Composition incomplete");
+  open("composition");
+  assert.match(only(".empty").textContent, /No components/);
+  open("routes");
+  assert.match(only(".empty").textContent, /registered no routes/);
+  host.sample = false;
+  host.show(new Application().event({}, 1).capture);
+  assert.equal(only(".sample").hidden, true);
+  assert.equal(only("summary").textContent, "1 record lost");
+  host.show(new Application().event({}, 5).capture);
+  assert.equal(only("summary").textContent, "5 records lost");
+  const values = Object.fromEntries(
+    app
+      .find("dd")
+      .filter((d) => d.dataset.quality)
+      .map((d) => [d.dataset.quality, d.textContent]),
   );
-  root.children[5]?.children[2]?.children[2]?.listeners.get("click")?.();
-  assert.equal((messages.at(-1) as { kind: string }).kind, "filter");
-  receive?.({
-    data: frame({
-      frame: 6,
-      model: {
-        ...frame().model,
-        nodes: [],
-        events: [],
-        page: { filter: "", node: 0, nodes: 1, event: 0, events: 1 },
-      },
-    }),
-  });
-  assert.match(
-    root.children[6]?.children[1]?.textContent ?? "",
-    /Select a graph node/,
+  assert.equal(values.frameworkLost, "5");
+  assert.equal(values.snapshotTruncated, "no");
+});
+
+test("actions go to the host, and other messages are ignored", () => {
+  for (const [text, kind] of [
+    ["Clear capture", "clear"],
+    ["Stop application", "stop"],
+    ["Security", "documentation"],
+    ["Architecture", "documentation"],
+    ["Diagnostics contract", "documentation"],
+  ] as const) {
+    app.button(text).fire("click");
+    assert.equal(page.messages.at(-1)?.kind, kind);
+  }
+  const before = page.messages.length;
+  for (const value of [null, "frame", { kind: "other" }]) page.receive(value);
+  assert.equal(page.messages.length, before);
+});
+
+test("durations are readable at every size", () => {
+  assert.deepEqual(
+    [null, 0.18442300000003797, 5.25, 512.4, 1240, 125_000].map(duration),
+    ["–", "0.18 ms", "5.3 ms", "512 ms", "1.24 s", "2 min 5 s"],
   );
-  receive?.({
-    data: frame({
-      frame: 7,
-      selected: "p2",
-      model: {
-        ...frame().model,
-        nodes: [
-          {
-            id: "p2",
-            kind: "route",
-            label: "label",
-            detail: null,
-            registered: false,
-          },
-        ],
-        events: [],
-      },
-    }),
-  });
-  assert.match(
-    root.children[6]?.children[1]?.textContent ?? "",
-    /registered false/,
-  );
-  receive?.({ data: frame({ frame: 8, selected: "e1" }) });
-  assert.match(root.children[6]?.children[1]?.textContent ?? "", /parent none/);
 });

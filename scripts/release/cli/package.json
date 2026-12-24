@@ -2,6 +2,6 @@
   "name": "setu-ts-devtool-release-cli",
   "private": true,
   "dependencies": {
-    "@setu-ts/cli": "0.12.0"
+    "@setu-ts/cli": "0.14.1"
   }
 }
