@@ -140,8 +140,8 @@ export function selectionIdle(label, { ports, under, snapshot, editor }) {
 export async function trustedFixture(name, deps) {
   const dir = await deps.restoreFixture(name);
   const fixture = deps.fixtureExpectation(name, dir);
-  const appPort = fixture.workspace ? 43101 : await deps.freePort();
-  const ports = fixture.workspace ? [49191, 43101, 43102] : [49191, appPort];
+  const appPort = fixture.workspace ? 23101 : await deps.freePort();
+  const ports = fixture.workspace ? [49191, 23101, 23102] : [49191, appPort];
   const busy = Object.entries(await closedPorts(ports, deps.portClosed)).filter(
     ([, closed]) => !closed,
   );
@@ -487,7 +487,7 @@ export async function refusalFiles(deps, trace, driven, workspace, userDir) {
 export async function crashFixture(name, deps) {
   const dir = await deps.restoreFixture(name);
   const fixture = deps.fixtureExpectation(name, dir);
-  const ports = fixture.workspace ? [49191, 43101, 43102] : [49191];
+  const ports = fixture.workspace ? [49191, 23101, 23102] : [49191];
   const busy = Object.entries(await closedPorts(ports, deps.portClosed)).filter(
     ([, closed]) => !closed,
   );
@@ -769,7 +769,7 @@ export function checkOpened(urls) {
 export async function egressFixture(name, deps) {
   const dir = await deps.restoreFixture(name);
   const fixture = deps.fixtureExpectation(name, dir);
-  const appPort = fixture.workspace ? 43101 : await deps.freePort();
+  const appPort = fixture.workspace ? 23101 : await deps.freePort();
   const scratch = deps.scratch(`egress-${name}`);
   await mkdir(scratch, { recursive: true });
   const trace = join(scratch, "..", `egress-${name}.trace`);

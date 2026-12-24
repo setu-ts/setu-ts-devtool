@@ -196,7 +196,7 @@ test("a trusted fixture runs two sessions on one profile and checks cleanup afte
   const ws = await trustedFixture("d04-node-ws", trustedDeps());
   assert.deepEqual(
     Object.keys(ws.end.ports).map(Number).sort(),
-    [43101, 43102, 49191],
+    [23101, 23102, 49191],
   );
 });
 

@@ -172,7 +172,8 @@ await mkdir(scratch, { recursive: true });
 const cli = (...args) =>
   execFileSync(process.execPath, [`${cliRoot}/cli.mjs`, ...args], {
     cwd: scratch,
-    stdio: "ignore",
+    // Piped, so a failure says why.
+    stdio: ["ignore", "pipe", "pipe"],
     timeout: 120000,
   });
 const json = async (path) =>
@@ -191,8 +192,10 @@ cli(
   "--dir",
   ".",
 );
-// An explicit base port: the CLI refuses one already bound on this machine,
-// and the port reaches only the manifest, never a catalog file.
+// The CLI refuses a port anything on this machine holds. These are below the
+// range Linux hands to outgoing connections (32768 up), where one could hold
+// 49192 for a moment and fail the whole preparation. The base port reaches
+// only the manifest; entries are compared at the placeholder.
 cli(
   "new",
   "ws",
@@ -200,7 +203,7 @@ cli(
   "--runtime",
   "node",
   "--port",
-  "43100",
+  "23100",
   "--yes",
   "--dir",
   ".",
@@ -211,7 +214,7 @@ cli(
   "api",
   "--devtool",
   "--devtool-port",
-  "49191",
+  "29191",
   "--dir",
   "ws",
 );
@@ -234,24 +237,24 @@ for (const template of ["none", ...generator.TEMPLATES]) {
 }
 // `setu devtool enable` formats a Node entry with the project's own Prettier
 // settings, so its rendering differs from `setu new --devtool`'s (measured on
-// cli@0.12.0; 0.14.1 writes one). Every one is what a user's project can hold. A member enabled at
+// cli@0.12.0; 0.14.1 writes one). Every one is what a user's project can hold. An entry at
 // another port is compared at the placeholder, as entryMatches compares it.
 cli("new", "app-enabled", "--runtime", "node", "--yes", "--dir", ".");
-cli("devtool", "enable", "--devtool-port", "49191", "--dir", "app-enabled");
+cli("devtool", "enable", "--devtool-port", "29191", "--dir", "app-enabled");
 cli("generate", "app", "plain", "--dir", "ws");
-cli("devtool", "enable", "plain", "--devtool-port", "49192", "--dir", "ws");
+cli("devtool", "enable", "plain", "--devtool-port", "29192", "--dir", "ws");
 const atPlaceholder = (entry) =>
   entry.replace(/\n {2}port: \d+, \/\/ IPv4/, "\n  port: 49191, // IPv4");
 const node = {
   standalone: [
     ...new Set([
       await text("app/main.dev.ts"),
-      await text("app-enabled/main.dev.ts"),
+      atPlaceholder(await text("app-enabled/main.dev.ts")),
     ]),
   ],
   member: [
     ...new Set([
-      await text("ws/apps/api/main.dev.ts"),
+      atPlaceholder(await text("ws/apps/api/main.dev.ts")),
       atPlaceholder(await text("ws/apps/plain/main.dev.ts")),
     ]),
   ],
@@ -330,7 +333,7 @@ cli(
   "--runtime",
   "deno",
   "--port",
-  "43100",
+  "23100",
   "--yes",
   "--dir",
   ".",

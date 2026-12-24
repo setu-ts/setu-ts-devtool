@@ -197,21 +197,23 @@ for runtime in deno node; do
   $SETU new d04-$runtime --runtime $runtime --devtool --devtool-port 49191 \
     --yes --dir $F
   $SETU new d04-$runtime-ws --workspace --runtime $runtime --yes --dir $F
-  $SETU generate app api --devtool --devtool-port 49191 --port 43101 \
+  $SETU generate app api --devtool --devtool-port 49191 --port 23101 \
     --dir $F/d04-$runtime-ws
-  $SETU generate app worker --port 43102 --depends-on api \
+  $SETU generate app worker --port 23102 --depends-on api \
     --dir $F/d04-$runtime-ws
 done
 ```
 
-Every generated entry uses port 49191 because it is the catalog's placeholder:
+Every fixture entry uses port 49191 because it is the catalog's placeholder:
 `entryMatches` substitutes the launch port only for `port: 49191,`, so a
-template generated at any other port would match only that port.
+fixture generated at any other port would match only that port. The template
+projects below only give up their files: they use ports below 32768, which Linux
+never hands to an outgoing connection, and are compared at the placeholder.
 
 The catalog must cover every template a user can enable, on both runtimes. For
 each name the published `setu new --help` lists under `--template`, and for each
 of `deno` and `node`, preparation runs
-`setu new d04-<runtime>-<template> --runtime <runtime> --devtool --devtool-port 49191 --yes`.
+`setu new d04-<runtime>-<template> --runtime <runtime> --devtool --devtool-port 29191 --yes`.
 A template the CLI refuses with `--devtool` (the starter-composed ones) is
 recorded as unsupported, with the refusal text. Each accepted Deno template's
 `dev` task, and each Node template's `dev` and sibling `start:dev` scripts, must
@@ -221,7 +223,7 @@ be in the catalog. The `.env`-bearing templates are among them, so their
 It derives the release `recipes.json` only from the generated `main.dev.ts`,
 root runners, tasks and scripts, and records their hashes in published
 provenance. It then checks the derived catalog against the one built from the
-source pin. That pin is the `v0.12.0` release commit, so the two must be equal.
+source pin. That pin is the `v0.14.1` release commit, so the two must be equal.
 Any difference fails preparation and names the differing entry.
 
 Finally it proves `prepareLaunch` accepts every generated project, including a
