@@ -3,7 +3,7 @@ import type {
   DisplayPhase,
   DisplayStep,
 } from "../src/model/presentation";
-import { kindName, nodeName } from "../src/model/names";
+import { kindName, nodeName, phaseName } from "../src/model/names";
 import { button, el } from "./dom";
 import {
   duration,
@@ -11,7 +11,6 @@ import {
   requestTitle,
   RESULTS,
   routeName,
-  stageName,
   stepName,
 } from "./text";
 
@@ -183,8 +182,10 @@ export function detail(
   return result;
 }
 
+/** `whole` is false when a filter hides steps: their total says nothing. */
 export function startup(
   phases: readonly DisplayPhase[],
+  whole: boolean,
 ): readonly HTMLElement[] {
   const timed = phases.filter(
     (phase) => phase.atMs !== null && phase.durationMs !== null,
@@ -195,13 +196,9 @@ export function startup(
   );
   const total = timed.length ? Math.max(last - first, 0.001) : 1;
   const result = phases.map((phase) => {
-    const what =
-      phase.nodeId === null
-        ? stageName(phase.stage)
-        : `${stageName(phase.stage)} ${phase.label ?? `plugin ${phase.nodeId}`}`;
     const failed = phase.outcome === "error";
     return bar(
-      failed ? `${what}, failed` : what,
+      phaseName(phase),
       0,
       failed ? "bad" : "request",
       phase.atMs === null ? null : phase.atMs - first,
@@ -209,7 +206,7 @@ export function startup(
       total,
     );
   });
-  if (timed.length)
+  if (whole && timed.length)
     result.unshift(
       el("p", "muted", `The measured steps took ${duration(last - first)}.`),
     );

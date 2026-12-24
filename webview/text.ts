@@ -3,7 +3,7 @@ import type {
   DisplayRoute,
   DisplayStep,
 } from "../src/model/presentation";
-import { nodeName, requestRoute } from "../src/model/names";
+import { nodeName, requestRoute, stageName } from "../src/model/names";
 
 export function duration(value: number | null): string {
   if (value === null) return "–";
@@ -31,25 +31,6 @@ export const requestTitle = (value: DisplayRequest): string =>
     : `${value.method} ${requestRoute(value)}`;
 export const routeName = (value: DisplayRoute): string =>
   nodeName(value.label, "route", value.id);
-
-const STAGES: Readonly<Record<string, string>> = {
-  handler: "Handler",
-  "websocket-upgrade": "WebSocket upgrade",
-  "grpc-dispatch": "gRPC dispatch",
-  "request-hook": "Request hooks",
-  "response-hook": "Response hooks",
-  "error-hook": "Error hooks",
-  resolve: "Resolve plugins",
-  register: "Register",
-  "register-hook": "Registration hooks",
-  init: "Initialize",
-  bootstrap: "Bootstrap",
-  listen: "Start listening",
-  stopping: "Stopping",
-  shutdown: "Shut down",
-  close: "Close",
-};
-export const stageName = (stage: string): string => STAGES[stage] ?? stage;
 
 export function stepName(step: DisplayStep): string {
   if (step.stage !== "global" && step.stage !== "route")

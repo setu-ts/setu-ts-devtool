@@ -57,7 +57,10 @@ export function entryPort(
 ): number | null {
   const found = /\n {2}port: (\d{4,5}), \/\/ IPv4/.exec(text)?.[1];
   const port = Number(found);
-  return found !== undefined && entryMatches(text, port, member, runtime)
+  // A port no launch accepts is a wrong file, not a port to suggest.
+  return port >= 1024 &&
+    port <= 65535 &&
+    entryMatches(text, port, member, runtime)
     ? port
     : null;
 }

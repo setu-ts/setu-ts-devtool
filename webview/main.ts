@@ -32,14 +32,18 @@ const app: HTMLElement = applicationRoot;
 let generation = "";
 let frame: Frame | undefined;
 let tab: Tab = "requests";
-/** Each tab keeps its own filter; the host holds the shown tab's. */
+/**
+ * Each tab keeps its own filter; the host holds the shown tab's. Only typing
+ * and Stop change them: a frame may answer an earlier tab, so it never does.
+ */
 const filters: Record<Tab, string> = {
   requests: "",
   composition: "",
   routes: "",
   startup: "",
 };
-let pendingFilter = false;
+/** The filter last sent, which the host has or is about to have. */
+let asked = "";
 /** The tab whose list a selection came from; its pane shows there only. */
 const HOME = {
   request: "requests",
@@ -52,8 +56,8 @@ const send = (kind: string, extra: Record<string, unknown> = {}): void =>
 const select = (id: string | null): void => send("select", { id });
 const documentation = (topic: Topic): void => send("documentation", { topic });
 function filter(eventPage: number, nodePage: number): void {
-  pendingFilter = true;
-  send("filter", { text: filters[tab], eventPage, nodePage });
+  asked = filters[tab];
+  send("filter", { text: asked, eventPage, nodePage });
 }
 
 const cell = (className: string, text: string): HTMLElement =>
@@ -148,7 +152,12 @@ bar.append(
   counts,
   el("span", "grow"),
   button("Clear capture", "action", () => send("clear")),
-  button("Stop application", "action", () => send("stop")),
+  button("Stop application", "action", () => {
+    // The host drops its filter with the session.
+    for (const [name] of TABS) filters[name] = "";
+    asked = "";
+    send("stop");
+  }),
 );
 
 const input = el("input") as HTMLInputElement;
@@ -221,8 +230,8 @@ function show(next: Tab): void {
   tab = next;
   if (!frame) return;
   // Each list starts at its first page, with the filter it was left with.
-  const { component, route, request, filter: current } = frame.model.page;
-  if (filters[tab] !== current) filter(0, 0);
+  const { component, route, request } = frame.model.page;
+  if (filters[tab] !== asked) filter(0, 0);
   else if (component > 0 || route > 0) filter(request, 0);
   render(frame);
 }
@@ -330,8 +339,8 @@ function content(model: DisplayModel, selected: string | null) {
           "The application reported no plugins or capabilities.",
         );
   return model.startup.length
-    ? startup(model.startup)
-    : model.state === null
+    ? startup(model.startup, model.page.filter === "")
+    : model.state === null || model.page.filter
       ? nothing(model, "", "")
       : empty(
           "No startup steps",
@@ -403,10 +412,6 @@ function renderQuality(value: CaptureQuality): void {
 
 function render(value: Frame): void {
   const { model, selected } = value;
-  if (!pendingFilter || model.page.filter === filters[tab]) {
-    filters[tab] = model.page.filter;
-    pendingFilter = false;
-  }
   if (input.value !== filters[tab]) input.value = filters[tab];
   sample.hidden = !value.sample;
   const name = `${stateName(model.state)}${model.failureCode ? `: ${model.failureCode.replaceAll("-", " ")}` : ""}`;
@@ -429,10 +434,9 @@ function render(value: Frame): void {
     item.tabIndex = key === tab ? 0 : -1;
     item.children[1]!.textContent = numbers[key] ? String(numbers[key]) : "";
   });
-  const title = tab === "startup" ? "Filter" : `Filter ${tab}`;
+  const title = `Filter ${tab}`;
   input.placeholder = title;
   input.setAttribute("aria-label", title);
-  input.disabled = tab === "startup";
 
   const key = drawn(value);
   if (key !== lastView) {
@@ -473,6 +477,7 @@ function render(value: Frame): void {
   renderQuality(model.quality);
   app.dataset.frame = String(value.frame);
   app.dataset.filter = model.page.filter;
+  app.dataset.shown = shown === null ? "" : (selected ?? "");
 }
 
 window.addEventListener("message", (event: MessageEvent<unknown>) => {
@@ -483,7 +488,10 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
     (value as { kind?: unknown }).kind !== "frame"
   )
     return;
-  frame = value as Frame;
+  const next = value as Frame;
+  // A panel shown again starts over, while the host kept its filter.
+  if (!frame) filters[tab] = asked = next.model.page.filter;
+  frame = next;
   generation = frame.generation;
   render(frame);
   send("acknowledge", { frame: frame.frame });

@@ -1,6 +1,6 @@
 import type { DiagnosticsEvent, DiagnosticsSnapshot } from "@setu-ts/common";
 import type { Capture } from "./capture";
-import { nodeName, requestRoute } from "./names";
+import { nodeName, nodeNote, phaseName, requestRoute } from "./names";
 
 const MAX_COMPONENTS = 100;
 const MAX_ROUTES = 100;
@@ -354,19 +354,21 @@ export function presentation(
   const routeNodes = allNodes.filter((node) => node.kind === "route");
   const componentNodes = allNodes.filter((node) => node.kind !== "route");
   const components = paged(
-    componentNodes.filter((node) =>
-      matches(
-        node.kind,
-        nodeName(node.label ?? null, node.kind, node.id),
-        node.version,
+    componentNodes
+      .map(displayNode)
+      .filter((node) =>
+        matches(
+          node.kind,
+          nodeName(node.label, node.kind, node.id),
+          nodeNote(node),
+        ),
       ),
-    ),
     request.nodePage ?? 0,
     MAX_COMPONENTS,
   );
   const routes = paged(
     routeNodes.filter((node) =>
-      matches(node.method, nodeName(node.label ?? null, "route", node.id)),
+      matches(node.method, nodeName(clip(node.label), "route", node.id)),
     ),
     request.nodePage ?? 0,
     MAX_ROUTES,
@@ -393,18 +395,22 @@ export function presentation(
     .map((edge) =>
       Object.freeze({ from: edge.from, to: edge.to, kind: edge.kind }),
     );
-  const startup = lifecycle.slice(0, MAX_PHASES).map((event) =>
-    Object.freeze({
-      id: `e${event.sequence}`,
-      stage: event.stage,
-      nodeId: event.nodeId,
-      label:
-        event.nodeId === null ? null : clip(nodes.get(event.nodeId)?.label),
-      outcome: event.outcome,
-      atMs: event.atMs,
-      durationMs: event.durationMs,
-    }),
-  );
+  const phases = lifecycle
+    .map(
+      (event): DisplayPhase =>
+        Object.freeze({
+          id: `e${event.sequence}`,
+          stage: event.stage,
+          nodeId: event.nodeId,
+          label:
+            event.nodeId === null ? null : clip(nodes.get(event.nodeId)?.label),
+          outcome: event.outcome,
+          atMs: event.atMs,
+          durationMs: event.durationMs,
+        }),
+    )
+    .filter((phase) => matches(phaseName(phase)));
+  const startup = phases.slice(0, MAX_PHASES);
 
   // A selection outlives its page: under load a request soon leaves the first
   // one, and stays selected while the capture holds it.
@@ -458,7 +464,7 @@ export function presentation(
   return Object.freeze({
     state: snapshot?.state ?? null,
     failureCode: snapshot?.failureCode ?? null,
-    components: Object.freeze(components.items.map(displayNode)),
+    components: Object.freeze(components.items),
     edges: Object.freeze(edges),
     routes: Object.freeze(routes.items.map(displayRoute)),
     requests: Object.freeze(requests.items),
@@ -488,7 +494,7 @@ export function presentation(
       unfinished,
       clippedNodes: components.clipped + routes.clipped,
       clippedEdges: pageEdges.length - edges.length,
-      clippedEvents: requests.clipped + lifecycle.length - startup.length,
+      clippedEvents: requests.clipped + phases.length - startup.length,
     }),
   });
 }

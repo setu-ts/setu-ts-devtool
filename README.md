@@ -97,7 +97,8 @@ For a Node project, install its dependencies first; the extension never runs
    - **Routes**: each route's requests, failures and slowest time.
    - **Startup**: how long each startup step took.
 
-   The filter matches the text you see, literally. The line at the bottom says
+   Each tab has its own filter, which matches names, methods, statuses and notes
+   as shown, literally. The line at the bottom says
    whether any records were lost; open it for the counts.
 
 5. **Clear capture** drops what the panel holds; it does not fetch earlier

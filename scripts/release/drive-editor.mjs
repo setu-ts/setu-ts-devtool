@@ -389,6 +389,10 @@ export async function panelState(frame) {
   return {
     state: state === "Not connected" ? null : state,
     rows: (await frame.locator(ROWS).allInnerTexts()).map((t) => t.trim()),
+    // Two records can read alike; their identities never do.
+    ids: await frame
+      .locator(ROWS)
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-id"))),
     nodes: (await frame.locator("#view .node").allInnerTexts()).map((t) =>
       t.trim(),
     ),
@@ -686,11 +690,11 @@ export async function inspectWorkflow(page, http, labels = []) {
   if (state.rows.length !== 1)
     throw new Error(`Clear restored ${state.rows.length - 1} requests`);
   evidence.afterClear = state.rows.length;
-  const before = state.rows;
+  const before = state.ids;
   await closeActiveEditor(page);
   frame = await openInspection(page);
   state = await shown((s) => s.state !== null, "the reopened panel");
-  if (state.rows.some((row) => !before.includes(row)))
+  if (state.ids.some((id) => !before.includes(id)))
     throw new Error("Reopening the panel restored records it had not shown");
   evidence.reopened = state.rows.length;
   return evidence;
@@ -876,7 +880,7 @@ export const STRESS_TAB_ACTIONS = 50;
  * One UI action measured inside the panel: from the input event to the
  * host's rendered answer, observed with a MutationObserver, so the driver's
  * own round trips are not counted. The panel marks each finished render with
- * its frame number and the filter it applied. Every third action selects a
+ * its frame number, the filter it applied and the record it details. Every third action selects a
  * record (clearing the filter instead when none is shown). Returns
  * { kind, ms }; 3000 ms means no satisfying render came in time.
  */
@@ -887,7 +891,10 @@ export async function measuredAction(frame, index) {
         const app = document.querySelector("#app");
         const button = document.querySelector(`[data-tab=${tab}]`);
         if (button.getAttribute("aria-selected") !== "true") button.click();
-        const row = document.querySelector("#view tbody tr, #view .node");
+        // One not yet selected, so that its details answer this click.
+        const row = [
+          ...document.querySelectorAll("#view tbody tr, #view .node"),
+        ].find((item) => item.dataset.id !== app.dataset.shown);
         const before = app.dataset.frame;
         const kind = select && row ? "select" : "filter";
         const wanted = select ? "" : term;
@@ -898,11 +905,13 @@ export async function measuredAction(frame, index) {
           input.value = wanted;
           input.dispatchEvent(new Event("input"));
         }
-        // A selection is answered by the host's next frame: under streaming
-        // the clicked record may already be evicted, which the host ignores.
+        // A frame already on its way answers neither: a selection is done when
+        // the panel shows the clicked record's details.
         const done = () =>
           app.dataset.frame !== before &&
-          (kind === "select" || app.dataset.filter === wanted);
+          (kind === "select"
+            ? app.dataset.shown === row.dataset.id
+            : app.dataset.filter === wanted);
         let observer;
         const finish = (ms) => {
           observer?.disconnect();

@@ -395,6 +395,20 @@ test("the workflow fails on a missing capture, empty graph or restored records",
     inspectWorkflow(rewinding.ui, rewinding.http),
     /Clear restored 1 requests/,
   );
+  // A reopened panel with another record that reads the same is not the same.
+  const swapped = product();
+  swapped.ui.status = "Setu: Live";
+  let opened = 0;
+  swapped.ui.commands[TITLES.inspect] = () => {
+    swapped.ui.panel = swapped.capture;
+    if (++opened === 1) return;
+    swapped.capture.rows = [];
+    swapped.capture.request("older");
+  };
+  await assert.rejects(
+    inspectWorkflow(swapped.ui, swapped.http),
+    /restored records it had not shown/,
+  );
 });
 
 test("the restart workflow: nothing restored, explicit relaunch, Stop from the panel", async () => {
@@ -554,6 +568,59 @@ test("measured actions alternate filters and selection inside the panel", async 
     { select: true, term: "", tab: "composition" },
   ]);
   assert.equal(new Set(STRESS_TABS).size, 3);
+});
+
+test("a selection is measured to its own details, not to a frame on its way", async () => {
+  const item = (id, click = () => {}) => ({ dataset: { id }, click });
+  const app = { dataset: { frame: "1", filter: "", shown: "e1" } };
+  let observed;
+  const clicked = [];
+  const rows = ["e1", "e2"].map((id) => item(id, () => clicked.push(id)));
+  const input = { dispatchEvent: () => {} };
+  const names = ["document", "MutationObserver"];
+  const saved = names.map((name) => globalThis[name]);
+  globalThis.document = {
+    querySelector: (selector) =>
+      selector === "#app"
+        ? app
+        : selector.startsWith("[data-tab")
+          ? { getAttribute: () => "true" }
+          : input,
+    querySelectorAll: () => rows,
+  };
+  globalThis.MutationObserver = class {
+    constructor(callback) {
+      observed = callback;
+    }
+    observe() {}
+    disconnect() {}
+  };
+  try {
+    let result;
+    const run = measuredAction(new FakePanel(), 2).then((r) => (result = r));
+    // Built before the click: a new frame, still showing the old record.
+    app.dataset.frame = "2";
+    observed();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(result, undefined);
+    app.dataset.frame = "3";
+    app.dataset.shown = "e2";
+    observed();
+    await run;
+    assert.equal(result.kind, "select");
+    assert.ok(result.ms < 3000);
+    // The record already shown would answer at once: the other was clicked.
+    assert.deepEqual(clicked, ["e2"]);
+    // With nothing left to select, the action clears the filter instead.
+    rows.length = 1;
+    app.dataset.shown = "e1";
+    const cleared = measuredAction(new FakePanel(), 2);
+    app.dataset.frame = "4";
+    observed();
+    assert.equal((await cleared).kind, "filter");
+  } finally {
+    names.forEach((name, i) => (globalThis[name] = saved[i]));
+  }
 });
 
 test("consecutive filter actions never ask for the filter already applied", () => {

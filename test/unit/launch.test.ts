@@ -563,6 +563,15 @@ test("a refused generated file is named with what to do about it", () => {
   const entry = recipes.standalone[0]!;
   assert.equal(entryPort(entry, false), 49191);
   assert.equal(entryPort(entry.replace("49191,", "5000,"), false), 5000);
+  // A port no launch accepts would only be refused again.
+  for (const [port, found] of [
+    [1023, null],
+    [1024, 1024],
+    [65535, 65535],
+    [65536, null],
+    [99999, null],
+  ] as const)
+    assert.equal(entryPort(entry.replace("49191,", `${port},`), false), found);
   assert.equal(entryPort(entry + "// edited", false), null);
   assert.equal(entryPort("custom", false), null);
   assert.equal(entryPort(recipes.node.member[0]!, true, "node"), 49191);

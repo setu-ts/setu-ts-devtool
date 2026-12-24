@@ -251,6 +251,39 @@ test("the filter finds what the panel shows, literally and ignoring case", () =>
   );
 });
 
+test("the filter matches notes, clipped names and startup steps as shown", () => {
+  const long = "x".repeat(200);
+  const app = new Application(
+    [
+      { id: "m1", kind: "middleware", position: 3, priority: 10 },
+      { id: "c1", kind: "capability", registered: false },
+      { id: "p1", kind: "plugin", label: long, version: "1.2.3" },
+      { id: "r1", kind: "route", method: "GET", label: long },
+    ],
+    [],
+  );
+  for (let i = 0; i < 100; i++)
+    app.event({ kind: "lifecycle", stage: "register", nodeId: "p1" });
+  app.event({ kind: "lifecycle", stage: "init", outcome: "error" });
+  const shown = (filter: string) => {
+    const model = presentation(app.capture, { filter });
+    return [...model.components, ...model.routes].map((n) => n.id);
+  };
+  assert.deepEqual(shown("runs 3rd, priority 10"), ["m1"]);
+  assert.deepEqual(shown("not registered"), ["c1"]);
+  assert.deepEqual(shown("1.2.3"), ["p1"]);
+  assert.deepEqual(shown("x".repeat(159) + "…"), ["p1", "r1"]);
+  assert.deepEqual(shown("x".repeat(160)), []);
+  // Matched before the list is cut, and only what matches counts as cut.
+  const steps = (filter: string) => {
+    const { startup, quality } = presentation(app.capture, { filter });
+    return [startup.length, quality.clippedEvents];
+  };
+  assert.deepEqual(steps(""), [100, 1]);
+  assert.deepEqual(steps("initialize, failed"), [1, 0]);
+  assert.deepEqual(steps("nowhere"), [0, 0]);
+});
+
 test("lists are paged, and relationships stay within the shown page", () => {
   const plugins = Array.from({ length: 102 }, (_, i) => ({
     id: `p${i}`,

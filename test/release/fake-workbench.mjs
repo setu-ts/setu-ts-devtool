@@ -57,7 +57,7 @@ class Locator {
     return fn(
       this.resolve().map((element) => ({
         innerText: element.text,
-        getAttribute: () => null,
+        getAttribute: (name) => element.attributes?.[name] ?? null,
         querySelector: () => null,
       })),
     );
@@ -284,11 +284,13 @@ export class FakePanel {
     this.evaluateResult = evaluate;
   }
   request(operation) {
-    this.rows.push(`200\tGET\tRoute r1\t${operation} s\t2 ms`);
+    // Requests can read alike: only the identity tells them apart.
+    this.rows.push({ id: operation, text: "200\tGET\tRoute r1\t1 s\t2 ms" });
   }
   shown() {
-    const rows = { requests: this.rows, routes: this.routes }[this.tab] ?? [];
-    return rows.filter((row) => row.includes(this.filter));
+    const routes = this.routes.map((text) => ({ id: text, text }));
+    const rows = { requests: this.rows, routes }[this.tab] ?? [];
+    return rows.filter((row) => row.text.includes(this.filter));
   }
   locator(selector, options = {}) {
     const texts = (values) =>
@@ -322,8 +324,9 @@ export class FakePanel {
         return texts(() => ["0"]);
       case "#view tbody tr":
         return new Locator(() =>
-          this.shown().map((text) => ({
+          this.shown().map(({ id, text }) => ({
             text,
+            attributes: { "data-id": id },
             // A live render can move the row under a click (loseClicks).
             click: async () => {
               if (this.loseClicks > 0) this.loseClicks--;

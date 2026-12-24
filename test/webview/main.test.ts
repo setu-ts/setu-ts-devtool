@@ -91,10 +91,15 @@ const sample = () =>
     .request("op3", null, 404, 0.3)
     .request("op4", "r2", 500, 1240);
 
+// A panel shown again starts over and takes the filter its host kept.
+host.page = { filter: "kept" };
+host.send();
+assert.equal(only("input").value, "kept");
+
 beforeEach(() => {
   host = new Host();
   page.messages.length = 0;
-  for (const name of ["composition", "routes", "requests"]) {
+  for (const name of ["startup", "composition", "routes", "requests"]) {
     tab(name).fire("click");
     type("");
     host.send();
@@ -362,7 +367,6 @@ test("routes show their traffic, startup its steps", () => {
     ["GET", "Route r3", "1", "0", "2.0 ms"],
   ]);
   open("startup");
-  assert.equal(only("input").disabled, true);
   assert.deepEqual(steps(only(".view")), [
     "Resolve plugins",
     "Register config",
@@ -371,6 +375,16 @@ test("routes show their traffic, startup its steps", () => {
   ]);
   assert.match(only(".view").textContent, /measured steps took 3\.0 ms/);
   assert.match(only(".view").textContent, /A dash means/);
+  type("register plugin");
+  host.send();
+  assert.deepEqual(steps(only(".view")), ["Register plugin p9"]);
+  // The time of the steps left over is not the startup's.
+  assert.doesNotMatch(only(".view").textContent, /measured steps took/);
+  type("nowhere");
+  host.send();
+  assert.match(only(".empty").textContent, /Nothing matches “nowhere”/);
+  type("");
+  host.send();
   application.capture.clear();
   host.send();
   assert.match(only(".empty").textContent, /No startup steps/);
@@ -404,6 +418,53 @@ test("each tab keeps its own filter", () => {
   page.messages.length = 0;
   host.send();
   assert.equal(only("input").value, "5");
+});
+
+test("a late answer to another tab's filter leaves this tab's alone", () => {
+  host.show(sample().capture);
+  type("404");
+  host.send();
+  tab("composition").fire("click");
+  const forComposition = page.messages.splice(0);
+  tab("requests").fire("click");
+  const forRequests = page.messages.splice(0);
+  assert.equal(forRequests.at(-1)?.text, "404");
+  page.messages.push(...forComposition);
+  host.send();
+  assert.equal(app.dataset.filter, "");
+  assert.equal(only("input").value, "404");
+  page.messages.push(...forRequests);
+  host.send();
+  host.send();
+  assert.equal(only("input").value, "404");
+  assert.equal(rows().length, 1);
+});
+
+test("Stop clears every tab's filter, as the host does", () => {
+  host.show(sample().capture);
+  type("404");
+  open("routes");
+  type("GET");
+  host.send();
+  app.button("Stop application").fire("click");
+  host.page = {};
+  host.send();
+  assert.equal(only("input").value, "");
+  assert.equal(rows().length, 3);
+  open("requests");
+  assert.equal(only("input").value, "");
+  assert.equal(rows().length, 4);
+});
+
+test("the page says which record its details describe", () => {
+  host.show(sample().capture);
+  const [row] = rows();
+  row?.fire("click");
+  assert.equal(app.dataset.shown, "");
+  host.send();
+  assert.equal(app.dataset.shown, row?.dataset.id);
+  open("routes");
+  assert.equal(app.dataset.shown, "");
 });
 
 test("long lists are paged and each tab starts at its first page", () => {

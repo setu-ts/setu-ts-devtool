@@ -196,9 +196,6 @@ input {
 input::placeholder {
   color: var(--vscode-input-placeholderForeground);
 }
-input:disabled {
-  visibility: hidden;
-}
 
 .body {
   display: flex;
