@@ -679,6 +679,13 @@ test("the stress workflow runs load and actions, the burst, Clears and reopens",
     typeof arg === "number"
       ? (capture.filter = "zz-no-match")
       : { kind: "filter", ms: 40 };
+  // The host still shows another tab's filter, which matches every request:
+  // a full page, but not the unfiltered counts.
+  let asked = 0;
+  Object.defineProperty(capture, "answered", {
+    get: () => (++asked <= 2 ? "route" : undefined),
+  });
+  capture.lost = () => (asked <= 2 ? "7" : "0");
   const calls = [];
   const result = await stressWorkflow(ui, {
     http,
@@ -699,6 +706,7 @@ test("the stress workflow runs load and actions, the burst, Clears and reopens",
   assert.deepEqual(calls, ["baseline", "settle"]);
   assert.deepEqual(result.latencies, [40, 40, 40, 40, 40, 40]);
   assert.deepEqual(result.loaded, { count: 5 });
+  assert.equal(result.quality, "Lost before they were read: 0");
   assert.equal(result.burst.refused, true);
   assert.equal(result.staleAfterClear, false);
   assert.ok(

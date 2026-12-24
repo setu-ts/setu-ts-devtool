@@ -383,11 +383,14 @@ const ROWS = "#view tbody tr";
 
 /** What the panel shows: state, the current tab's rows or nodes, losses. */
 export async function panelState(frame) {
+  // Read first: what is read after it is at least as new.
+  const filter = await frame.locator("#app").getAttribute("data-filter");
   const state = (await frame.locator(".state-name").innerText()).trim();
   const names = await frame.locator(".quality dt").allTextContents();
   const values = await frame.locator(".quality dd").allTextContents();
   return {
     state: state === "Not connected" ? null : state,
+    filter,
     rows: (await frame.locator(ROWS).allInnerTexts()).map((t) => t.trim()),
     // Two records can read alike; their identities never do.
     ids: await frame
@@ -1054,13 +1057,15 @@ async function stressRun(
   const loaded = await loading;
   await showTab(frame, "requests");
   await frame.locator("input[type=search]").fill("");
-  // Read only once the host has answered the cleared filter: a full first
-  // page of requests, not the last filter's (review F5).
+  // Read only once the host has answered the cleared filter (review F5). A
+  // full page of requests does not show that: "route" matches them all.
   const quality = (
     await until(
       async () => {
         const s = await panelState(frame);
-        return s.rows.length >= STRESS_PAGE_ROWS ? s : undefined;
+        return s.filter === "" && s.rows.length >= STRESS_PAGE_ROWS
+          ? s
+          : undefined;
       },
       { what: "the unfiltered panel after the load" },
     )

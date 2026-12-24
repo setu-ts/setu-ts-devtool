@@ -1242,9 +1242,11 @@ async function main() {
                   { timeoutMs: 30_000, what: "the extension host" },
                 );
                 const start = Date.now() / 1000;
-                await drive.runCommand(page, "refresh");
+                if (!(await drive.runCommand(page, "refresh")))
+                  throw new Error("The control's palette has no Refresh");
+                // A traced editor is slow: leave the scan time to finish.
                 await new Promise((resolveWait) =>
-                  setTimeout(resolveWait, 3000),
+                  setTimeout(resolveWait, 10_000),
                 );
                 return { bracket: [start, Date.now() / 1000], extensionHost };
               })(session),
