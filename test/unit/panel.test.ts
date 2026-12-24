@@ -277,6 +277,49 @@ test("panel clips oversized display nodes and edges before posting a frame", asy
   panel.dispose();
 });
 
+test("a message flood cannot drop the awaited acknowledgement and close the panel", async () => {
+  const value = session();
+  const panel = new InspectionPanel(context(), value.value);
+  const index = editor.panels.length - 1;
+  const fake = editor.panels[index]!;
+  fake.receive({ kind: "ready", version: 1, generation: "" });
+  const first = await frame(index);
+  const header = { version: 1, generation: first.generation };
+  const flood = () => {
+    for (let i = 0; i < 100; i++)
+      fake.receive({
+        ...header,
+        kind: "filter",
+        text: "zz",
+        eventPage: 0,
+        nodePage: 0,
+      });
+  };
+  flood();
+  // Not the awaited frame: still charged, still refused.
+  fake.receive({ ...header, kind: "acknowledge", frame: first.frame + 1 });
+  assert.equal((await frame(index, 600)).frame, first.frame);
+  flood();
+  fake.receive({ ...header, kind: "acknowledge", frame: first.frame });
+  const second = await frame(index, 600);
+  assert.equal(second.frame, first.frame + 1);
+  // One uncharged attempt per frame: a malformed one spends it.
+  flood();
+  fake.receive({
+    ...header,
+    kind: "acknowledge",
+    frame: second.frame,
+    extra: true,
+  });
+  fake.receive({ ...header, kind: "acknowledge", frame: second.frame });
+  fake.receive({ ...header, kind: "clear" });
+  assert.equal(value.clears(), 0);
+  panel.update();
+  assert.equal((await frame(index, 20)).frame, second.frame);
+  assert.equal(panel.closed, false);
+  panel.dispose();
+});
+
 test("panel fails closed when non-page frame metadata exceeds its byte budget", async () => {
   const value = session();
   value.value.displayCapture.snapshot = {

@@ -115,7 +115,7 @@ const routes = new Table<DisplayRoute>(
     { title: "Route" },
     { title: "Requests", className: "number" },
     { title: "Failed", className: "number" },
-    { title: "Slowest", className: "number" },
+    { title: "Slowest", className: "number slowest" },
   ],
   (value) => {
     const name = cell(
@@ -128,7 +128,7 @@ const routes = new Table<DisplayRoute>(
       name,
       cell(value.requests ? "number" : "number muted", String(value.requests)),
       cell(value.failed ? "number bad" : "number muted", String(value.failed)),
-      cell("number", duration(value.slowestMs)),
+      cell("number slowest", duration(value.slowestMs)),
     ];
   },
   select,

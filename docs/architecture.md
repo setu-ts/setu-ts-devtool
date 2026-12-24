@@ -298,7 +298,7 @@ heap use.
 | Retained events       | Evict oldest at 4,096 events or 4 MiB serialized event data, whichever is first; indexes bounded by retained records                                                                      |
 | Display pages         | At most 100 each of requests, routes, components and startup steps, 200 edges, and 100 steps or 200 relationships for the one selected record; clipping and paging report omitted content |
 | Host-to-webview       | At most 256 KiB per message; two updates/second, one unacknowledged frame plus one coalesced replacement                                                                                  |
-| Webview-to-host       | At most 8 KiB, nesting depth 8, 20 messages/second with burst 20; filter text at most 256 characters, literal matching only                                                               |
+| Webview-to-host       | At most 8 KiB, nesting depth 8, 20 messages/second with burst 20, plus one acknowledgement per sent frame; filter text at most 256 characters, literal matching only                      |
 | Render stall          | Stop updates after five seconds without frame acknowledgement; recreate the panel on explicit reopen, never queue history                                                                 |
 
 Track framework `lost`, framework `droppedEvents`, extension evictions and UI

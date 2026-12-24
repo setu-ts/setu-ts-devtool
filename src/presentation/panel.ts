@@ -44,6 +44,8 @@ export class InspectionPanel implements vscode.Disposable {
   private selected: string | null = null;
   private page: PageRequest = {};
   private messageTokens = 20;
+  /** The sent frame whose acknowledgement has not been tried yet. */
+  private uncharged: number | undefined;
   private lastMessageRefillAt = Date.now();
   private readonly subscriptions: vscode.Disposable[] = [];
   private isClosed = false;
@@ -138,6 +140,7 @@ export class InspectionPanel implements vscode.Disposable {
     }
     this.dirty = false;
     this.awaiting = frame;
+    this.uncharged = frame;
     this.lastRevision = value.revision;
     this.lastFrameAt = Date.now();
     void this.panel.webview.postMessage(value).then(undefined, () => {
@@ -151,8 +154,10 @@ export class InspectionPanel implements vscode.Disposable {
     const elapsed = Math.max(0, now - this.lastMessageRefillAt);
     this.messageTokens = Math.min(20, this.messageTokens + elapsed * 0.02);
     this.lastMessageRefillAt = now;
-    if (this.messageTokens < 1) return;
-    this.messageTokens -= 1;
+    if (!this.firstAcknowledgement(raw)) {
+      if (this.messageTokens < 1) return;
+      this.messageTokens -= 1;
+    }
     const value = request(raw, this.generation);
     if (!value) return;
     if (value.kind === "ready") {
@@ -198,6 +203,22 @@ export class InspectionPanel implements vscode.Disposable {
     } else if (value.kind === "documentation")
       void vscode.env.openExternal(vscode.Uri.parse(TOPICS[value.topic]));
     this.refresh();
+  }
+
+  /**
+   * The awaited frame's acknowledgement is not charged to the message budget:
+   * lost among other messages, it would close a working panel at the render
+   * deadline. Each sent frame allows one attempt, so this adds no more
+   * messages than the host's own frame rate; request() still validates it.
+   */
+  private firstAcknowledgement(raw: unknown): boolean {
+    if (this.uncharged === undefined || this.uncharged !== this.awaiting)
+      return false;
+    const value = raw as { kind?: unknown; frame?: unknown } | null | undefined;
+    if (value?.kind !== "acknowledge" || value.frame !== this.uncharged)
+      return false;
+    this.uncharged = undefined;
+    return true;
   }
 
   private resetFrame(): void {

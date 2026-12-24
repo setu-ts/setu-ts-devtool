@@ -538,10 +538,20 @@ dd {
     display: none;
   }
 }
+/* The route is the column to keep: the rest gives way to it. */
 @container (max-width: 480px) {
-  th.scale,
-  td.scale {
+  .scale,
+  .slowest {
     display: none;
+  }
+  th.status {
+    width: 64px;
+  }
+  th.method {
+    width: 70px;
+  }
+  th.number {
+    width: 78px;
   }
 }
 @media (max-width: 640px) {
