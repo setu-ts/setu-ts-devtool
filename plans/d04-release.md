@@ -223,8 +223,8 @@ permission may be added without updating and reviewing this plan.
 ## Deterministic VSIX and exact contents
 
 Add exact development dependencies `@vscode/vsce@4.0.0`,
-`@vscode/test-web@0.0.74`, `playwright-core@1.63.0`, `yazl@2.5.1`, and
-`yauzl@3.2.0`, with lockfile integrity. `@vscode/vsce` creates the VSIX
+`@vscode/test-web@0.0.81`, `playwright-core@1.63.0`, `yazl@2.5.1`, and
+`yauzl@3.2.1`, with lockfile integrity. `@vscode/vsce` creates the VSIX
 metadata; a release script then rewrites the archive in lexical entry order
 with timestamp `1980-01-01T00:00:00.000Z`, file mode `0100644`, no directory
 entries and DEFLATE level 6 under pinned Node 24. `yauzl`, independent of the
@@ -335,7 +335,7 @@ Required refusal runs are hard gates:
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Restricted    | Fresh profile opens the installed VSIX in Restricted Mode; direct Refresh/Select/Launch/Open Inspection invocations produce no file read beyond host setup, process, credential or INET activity.                                         |
 | Virtual       | The host runner registers a bounded in-memory filesystem provider, replaces the workspace with its real virtual URI and invokes every command; the runtime gate refuses.                                                                  |
-| Web           | `@vscode/test-web@0.0.74` serves an extraction of the exact VSIX; the main-only UI extension cannot activate and no target command/network route exists.                                                                                  |
+| Web           | `@vscode/test-web@0.0.81` serves an extraction of the exact VSIX; the main-only UI extension cannot activate and no target command/network route exists.                                                                                  |
 | Remote        | A self-hosted Linux qualification runner opens a real Remote-SSH window against an isolated loopback SSH fixture with an exact pinned Remote-SSH extension; the local UI host sees `env.remoteName` and refuses before reading/launching. |
 | Windows/macOS | Native runners install the candidate and invoke all commands in trusted local workspaces; the platform refusal occurs before discovery/network/process creation. These runs do not qualify launch or cleanup support.                     |
 
