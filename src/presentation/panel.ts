@@ -18,7 +18,7 @@ const TOPICS = Object.freeze({
   security:
     "https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/security.md",
   "framework-contract":
-    "https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/docs/diagnostics-protocol.md",
+    "https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/docs/diagnostics-protocol.md",
   names:
     "https://github.com/setu-ts/setu-ts-devtool/blob/main/README.md#show-names-in-the-panel",
 });

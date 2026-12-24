@@ -11,6 +11,7 @@ export const PACKAGES = [
   "@setu-ts/kernel",
   "@setu-ts/runtime",
   "@setu-ts/testing",
+  "@setu-ts/secrets-plugin",
   "@setu-ts/cli",
 ];
 /** What `setu new --help` must list; a new template needs a plan review. */
@@ -69,7 +70,7 @@ export function canonicalJson(value) {
 }
 export const releaseDigest = (release) => sha256(canonicalJson(release));
 
-/** The committed release set: exactly the six packages at one version. */
+/** The committed release set: exactly these packages at one version. */
 export function checkRelease(release, pin) {
   const problems = [];
   if (release?.commit !== pin.commit)
@@ -90,7 +91,7 @@ export function checkRelease(release, pin) {
     problems.push("release resolvedBefore is not an exact UTC time");
   const names = (release?.packages ?? []).map(({ name }) => name);
   if (JSON.stringify(names) !== JSON.stringify(PACKAGES))
-    problems.push("release packages are not the six framework packages");
+    problems.push("release packages are not the release set");
   const versions = new Set(
     (release?.packages ?? []).map(({ version }) => version),
   );
@@ -193,6 +194,16 @@ const SECTIONS = [
 ];
 
 /**
+ * The package an import-map key names. Since 0.14.1 a Deno project also maps
+ * the specifier `npm:@setu-ts/cli` itself, which its tasks run.
+ */
+const packageOf = (key, runtime) =>
+  runtime === "deno" ? key.replace(/^npm:/, "") : key;
+const isFramework = (key, spec, runtime) =>
+  packageOf(key, runtime).startsWith("@setu-ts/") ||
+  String(spec).includes("@setu-ts/");
+
+/**
  * Rewrites every framework specifier the CLI wrote (a caret range) to the
  * exact release version; refuses any other specifier. Returns the new object.
  */
@@ -203,13 +214,12 @@ export function rewriteSpecifiers(manifest, runtime, version) {
       ? [copy.imports ?? {}]
       : SECTIONS.map((key) => copy[key] ?? {});
   for (const map of maps)
-    for (const [name, spec] of Object.entries(map)) {
-      const framework =
-        name.startsWith("@setu-ts/") || String(spec).includes("@setu-ts/");
-      if (!framework) continue;
+    for (const [key, spec] of Object.entries(map)) {
+      if (!isFramework(key, spec, runtime)) continue;
+      const name = packageOf(key, runtime);
       if (!PACKAGES.includes(name))
-        throw new Error(`${name} is not a release package`);
-      map[name] = exact(spec, name, version, runtime);
+        throw new Error(`${key} is not a release package`);
+      map[key] = exact(spec, name, version, runtime);
     }
   return copy;
 }
@@ -222,12 +232,15 @@ export function inexactSpecifiers(manifest, runtime, version) {
       : SECTIONS.map((key) => manifest[key] ?? {});
   const found = [];
   for (const map of maps)
-    for (const [name, spec] of Object.entries(map))
+    for (const [key, spec] of Object.entries(map))
       if (
-        (name.startsWith("@setu-ts/") || String(spec).includes("@setu-ts/")) &&
-        spec !== (runtime === "deno" ? `npm:${name}@${version}` : version)
+        isFramework(key, spec, runtime) &&
+        spec !==
+          (runtime === "deno"
+            ? `npm:${packageOf(key, runtime)}@${version}`
+            : version)
       )
-        found.push(`${name}@${spec}`);
+        found.push(`${key}@${spec}`);
   return found;
 }
 
@@ -259,6 +272,7 @@ export function deriveCatalog(generated, commit, variants) {
     runner: distinct(generated.deno.runner.flatMap(variants)),
     rootTask: single(generated.deno.rootTask, "the Deno root task"),
     tasks: distinct(generated.deno.tasks).sort(),
+    siblingTasks: distinct(generated.deno.siblingTasks).sort(),
     node: {
       standalone: distinct(generated.node.standalone),
       member: distinct(generated.node.member),
@@ -283,6 +297,7 @@ export function catalogDifferences(derived, local) {
     "runner",
     "rootTask",
     "tasks",
+    "siblingTasks",
   ];
   const nodeKeys = [
     "standalone",

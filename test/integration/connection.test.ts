@@ -2,7 +2,7 @@ import { test } from "node:test";
 import { exerciseConnection } from "../fixtures/exercise";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
-import { readFile, writeFile, rm } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { preparedNodeProject, preparedProject } from "../fixtures/projects";
 import { discover } from "../../src/discovery/discover";
@@ -24,44 +24,51 @@ for (const runtime of ["deno", "node"] as const)
       () => exerciseConnection(workspace, runtime),
     );
 
-test(
-  "a Deno project's .env cannot replace the launch's session pair",
-  { timeout: 60000 },
-  async () => {
-    // The rest, microservice and class-based templates' dev task loads .env
-    // (framework 0.12.0). PORT comes only from the .env, so the application
-    // listening on it proves the file was loaded.
-    const fixture = await preparedProject(false, { envFile: true });
-    await writeFile(
-      join(fixture.root, ".env"),
-      `PORT=${fixture.appPort}\nSETU_DEVTOOL_SESSION_ID=${"0".repeat(32)}\nSETU_DEVTOOL_SESSION_KEY=${"1".repeat(64)}\n`,
+// Both runtimes' `dev` load the project's dotenv (Node since framework
+// 0.14.1), from the path the project chose. PORT comes only from that file, so
+// the application listening on it proves the file was loaded.
+for (const runtime of ["deno", "node"] as const)
+  for (const envFile of [".env", "config/dev.env"])
+    test(
+      `a ${runtime} project's ${envFile} cannot replace the launch's session pair`,
+      { timeout: 60000 },
+      async () => {
+        const fixture = await (runtime === "deno"
+          ? preparedProject(false, { envFile })
+          : preparedNodeProject(false, { envFile }));
+        await mkdir(join(fixture.root, "config"), { recursive: true });
+        await writeFile(
+          join(fixture.root, envFile),
+          `PORT=${fixture.appPort}\nSETU_DEVTOOL_SESSION_ID=${"0".repeat(32)}\nSETU_DEVTOOL_SESSION_KEY=${"1".repeat(64)}\n`,
+        );
+        const previous = process.env.PORT;
+        delete process.env.PORT;
+        const session = new SessionController(
+          resolve("dist/supervisor.mjs"),
+          () => {},
+        );
+        try {
+          const project = (await discover([fixture.root])).projects[0];
+          assert.ok(project);
+          const descriptor = await prepareLaunch(project, fixture.port);
+          const executable = await (
+            runtime === "deno" ? resolveDeno : resolveNode
+          )(undefined, [fixture.root]);
+          await session.start(async () => ({ descriptor, executable }));
+          // Pairing succeeds only with the launch's own pair.
+          assert.equal(session.status().state, "Live");
+          assert.ok(
+            await listening(fixture.appPort, new AbortController().signal),
+            "the dotenv file was not loaded",
+          );
+        } finally {
+          await session.stop();
+          if (previous === undefined) delete process.env.PORT;
+          else process.env.PORT = previous;
+          await rm(fixture.root, { recursive: true, force: true });
+        }
+      },
     );
-    const previous = process.env.PORT;
-    delete process.env.PORT;
-    const session = new SessionController(
-      resolve("dist/supervisor.mjs"),
-      () => {},
-    );
-    try {
-      const project = (await discover([fixture.root])).projects[0];
-      assert.ok(project);
-      const descriptor = await prepareLaunch(project, fixture.port);
-      const executable = await resolveDeno(undefined, [fixture.root]);
-      await session.start(async () => ({ descriptor, executable }));
-      // Pairing succeeds only with the launch's own pair.
-      assert.equal(session.status().state, "Live");
-      assert.ok(
-        await listening(fixture.appPort, new AbortController().signal),
-        "the .env was not loaded",
-      );
-    } finally {
-      await session.stop();
-      if (previous === undefined) delete process.env.PORT;
-      else process.env.PORT = previous;
-      await rm(fixture.root, { recursive: true, force: true });
-    }
-  },
-);
 
 test(
   "occupied port refuses launch; failed startup requires a fresh explicit launch",

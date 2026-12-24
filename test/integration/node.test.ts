@@ -67,8 +67,8 @@ for (const workspace of [false, true])
           join(at, ".npmrc"),
           `script-shell=/nonexistent/shell\nnode-options=--require=${preload}\n`,
         );
-      // Since framework 0.12.0 every sibling's start:dev loads its .env,
-      // which Node applies to any variable the environment leaves undefined.
+      // Every sibling's start:dev loads its .env (framework 0.12.0), and so
+      // does the selected application's dev (0.14.1), which Node applies to any variable the environment leaves undefined.
       const dotenv = `NODE_OPTIONS=--require=${preload}\nSETU_DEVTOOL_SESSION_ID=${"0".repeat(32)}\nSETU_DEVTOOL_SESSION_KEY=${"1".repeat(64)}\n`;
       for (const at of new Set([
         fixture.root,

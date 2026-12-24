@@ -265,6 +265,29 @@ test("remote URLs, images and stylesheet resources", async () => {
     ),
   );
   assert.deepEqual(loopback.failures, []);
+  // The catalog's generated Node entries print a localhost address, and the
+  // panel links one README section: those exact texts, and nothing near them.
+  const printed = (port) =>
+    `console.log(\\\`Listening on http://localhost:\\\${${port}}/\\\`);`;
+  const bundled = (text) =>
+    canonical(
+      edit("extension/dist/extension.cjs", (old) => `${old};\`${text}\`;`),
+    );
+  const names =
+    "https://github.com/setu-ts/setu-ts-devtool/blob/main/README.md#show-names-in-the-panel";
+  for (const text of [
+    printed("SERVICE_PORT"),
+    printed("Number(runtime.env.PORT || '3000')"),
+    names,
+  ])
+    assert.deepEqual((await audit(await bundled(text))).failures, [], text);
+  for (const text of [
+    printed("OTHER"),
+    "http://localhost:8080/x",
+    printed("SERVICE_PORT") + "http://localhost:1/",
+    names + "x",
+  ])
+    await fails(await bundled(text), /extension\.cjs references http/);
   await fails(
     await canonical(
       edit("extension/readme.md", (old) => old + "![x](logo.png)\n"),

@@ -4,9 +4,10 @@ The candidate, how it was built and audited, every installed run, and the
 S01–S18 ledger. The plan is [plans/d04-release.md](../plans/d04-release.md);
 the independent review is [d04-security-review.md](d04-security-review.md).
 
-**Superseded.** This record describes `703eeeb9`, built before the inspection
-panel was redesigned (`feat/d04-inspection-redesign`, 2026-12-24). It will not
-be released; a new candidate needs every row and the renewed review.
+**Superseded.** This record describes `703eeeb9`, built for Setu-TS 0.12.0
+before the inspection panel was redesigned and the pin moved to 0.14.1
+(`feat/d04-inspection-redesign`, 2026-12-24). It will not be released; a new
+candidate needs every row and the renewed review.
 
 ## Candidate
 

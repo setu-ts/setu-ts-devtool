@@ -29,7 +29,7 @@ const lockEntry = (name) => {
   };
 };
 
-test("the release set is the six packages at one exact registry version", () => {
+test("the release set is the seven packages at one exact registry version", () => {
   assert.equal(checkRelease(release, pin), "0.12.0");
   const broken = (change) => () =>
     checkRelease(change(structuredClone(release)), pin);
@@ -58,7 +58,7 @@ test("the release set is the six packages at one exact registry version", () => 
     );
   assert.throws(
     broken((r) => ({ ...r, packages: r.packages.slice(1) })),
-    /six framework packages/,
+    /not the release set/,
   );
   assert.throws(
     broken((r) => {
@@ -239,6 +239,16 @@ test("framework specifiers are rewritten to the exact release and nothing else i
     "@setu-ts/common@npm:@setu-ts/common@^0.12.0",
   ]);
   assert.deepEqual(inexactSpecifiers(pinned, "deno", "0.12.0"), []);
+  // A Deno project maps the CLI's own specifier too (since 0.14.1).
+  const alias = { imports: { "npm:@setu-ts/cli": "npm:@setu-ts/cli@^0.12.0" } };
+  assert.deepEqual(inexactSpecifiers(alias, "deno", "0.12.0"), [
+    "npm:@setu-ts/cli@npm:@setu-ts/cli@^0.12.0",
+  ]);
+  const pinnedAlias = rewriteSpecifiers(alias, "deno", "0.12.0");
+  assert.deepEqual(pinnedAlias.imports, {
+    "npm:@setu-ts/cli": "npm:@setu-ts/cli@0.12.0",
+  });
+  assert.deepEqual(inexactSpecifiers(pinnedAlias, "deno", "0.12.0"), []);
   const node = {
     dependencies: { "@setu-ts/kernel": "^0.12.0", hono: "^4" },
     devDependencies: { "@setu-ts/cli": "^0.12.0" },
@@ -315,6 +325,7 @@ const generated = () => ({
     runner: ["runner"],
     rootTask: ["root", "root"],
     tasks: ["t2", "t1", "t2"],
+    siblingTasks: ["start-b", "start-a", "start-b"],
   },
   node: {
     standalone: ["n-entry"],
@@ -336,6 +347,7 @@ test("the catalog is derived from generated files, with Deno variants", () => {
     runner: ["runner", "RUNNER"],
     rootTask: "root",
     tasks: ["t1", "t2"],
+    siblingTasks: ["start-a", "start-b"],
     node: {
       standalone: ["n-entry"],
       member: ["n-member"],
@@ -366,12 +378,14 @@ test("catalog differences name each entry; order within an entry does not matter
   local.standalone.reverse();
   assert.deepEqual(catalogDifferences(catalog, local), []);
   local.tasks.push("extra");
+  local.siblingTasks = ["start-a"];
   local.node.siblingScripts = ["s1"];
   local.rootTask = "changed";
   local.surprise = true;
   assert.deepEqual(catalogDifferences(catalog, local), [
     "rootTask",
     "tasks",
+    "siblingTasks",
     "node.siblingScripts",
     "unexpected surprise",
   ]);

@@ -6,9 +6,10 @@ each request with its status and duration, follow where its time went through
 middleware and handlers, and see how your plugins fit together. Diagnostic data stays on your machine, in memory. No account is
 needed, and the extension is free (MIT).
 
-**Version 0.0.1, free preview.** It qualifies the Setu-TS 0.12.0 release set:
+**Version 0.0.1, free preview.** It supports the Setu-TS 0.14.1 release set:
 `@setu-ts/common`, `@setu-ts/diagnostics-plugin`, `@setu-ts/kernel`,
-`@setu-ts/runtime`, `@setu-ts/testing` and `@setu-ts/cli`, all at 0.12.0. The
+`@setu-ts/runtime`, `@setu-ts/testing`, `@setu-ts/secrets-plugin` and
+`@setu-ts/cli`, all at 0.14.1. The
 [validation record](https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/d04-validation.md)
 lists what was exercised and how.
 
@@ -19,7 +20,7 @@ lists what was exercised and how.
 | Editor      | Code - OSS 1.138.0, or Cursor 3.33.38 (VS Code 1.147.0) in its editor window; desktop  |
 | System      | Linux x64                                                                              |
 | Workspace   | A trusted, local folder (`file:`), with Workspace Trust turned on                      |
-| Application | Setu-TS 0.12.0 on Deno 2.9.6, or on Node 24 (24.22.1 or later) with npm 11 under `tsx` |
+| Application | Setu-TS 0.14.1 on Deno 2.9.6, or on Node 24 (24.22.1 or later) with npm 11 under `tsx` |
 | Project     | Standalone, or a member of a Setu-TS workspace                                         |
 
 Everything else is refused before the extension reads your project or starts
@@ -66,10 +67,16 @@ setu new my-app --devtool
 setu devtool enable
 ```
 
-In a workspace, enable a member with `setu devtool enable <member>`. A project
-whose entry was written by an earlier CLI is refused as stale: run
-`setu devtool enable` again after upgrading to 0.12.0. For a Node project,
-install its dependencies first; the extension never runs `npm install`.
+In a workspace, enable a member with `setu devtool enable <member>`. The
+extension launches only what the Setu-TS 0.14.1 CLI generates, and says which
+file differs when it refuses. For a project from another version, update its
+`@setu-ts/*` packages and CLI to 0.14.1, run `setu devtool enable` again and
+make any change it asks for: it does not replace a `dev` script or task it did
+not write in this form. Your env file can have any path the CLI accepts
+(`setu new --dotenv config/dev.env`).
+
+For a Node project, install its dependencies first; the extension never runs
+`npm install`.
 
 ## Use
 
@@ -134,7 +141,7 @@ The panel's documentation buttons open only these pages:
 [architecture](https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/architecture.md),
 [security](https://github.com/setu-ts/setu-ts-devtool/blob/main/docs/security.md)
 and the
-[framework diagnostics contract](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/docs/diagnostics-protocol.md).
+[framework diagnostics contract](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/docs/diagnostics-protocol.md).
 
 ## Settings
 

@@ -1,9 +1,9 @@
 # Framework compatibility and contract register
 
 Source baseline: Setu-TS commit
-[`5b5d0d0f9f915e90ba9084a47c8e259bbe46897d`](https://github.com/setu-ts/setu-ts/commit/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d),
-the framework `v0.12.0` release commit (2026-11-07), moved by D04's first
-commit. D06 pinned `v0.11.0` (`446d9472`), the first release with M126
+[`42057574883ae335caa0d75ca0a4c43b411a4495`](https://github.com/setu-ts/setu-ts/commit/42057574883ae335caa0d75ca0a4c43b411a4495),
+the framework `v0.14.1` release commit (2026-12-24), moved during D04 before
+its release. D04 first pinned `v0.12.0` (`5b5d0d0f`). D06 pinned `v0.11.0` (`446d9472`), the first release with M126
 (setu-ts#521), after building against its `develop` merge (`4e26f834`). D03b qualified the `v0.10.0` release commit
 `d7a04734`; `26aebd0e` (2026-09-27) qualified D01–D03. The pin is an
 integration reference, not a minimum supported release; manifest versions and
@@ -55,6 +55,36 @@ the workspace runner and the npm script are unchanged.
   sockets before trusted ones. The trace protocol, collector, client and the
   locked `hono`/`tsx`/Prettier versions are otherwise unchanged.
 
+**`v0.14.1`.** Measured against `v0.12.0` and the published `cli@0.14.1`
+(2026-12-24). The wire protocol, core DTOs, connector routes and workspace
+runners are unchanged. The launch is not:
+
+- The development entry installs its stop handling before `start()`, answers a
+  cancelled start, passes `drainTimeoutMs: 10_000` and removes
+  `SETU_DEVTOOL_SESSION_KEY` from its environment before the application reads
+  it. A Node entry also prints the application's address. `setu new --devtool`
+  and `setu devtool enable` now write the same Node entry.
+- The Node `dev` script was `tsx main.dev.ts`; it now adds
+  `--import ./instrumentation.mjs` and `--env-file-if-exists=.env`. The selected
+  application therefore loads its dotenv and the project's telemetry preload,
+  as its siblings already did. The fixed `NODE_OPTIONS=""` covers it too.
+- A Deno member's `start` task is `NODE_ENV=production deno run …`, so a
+  sibling's task no longer follows from `dev`. The catalog lists `start` tasks
+  separately (`siblingTasks`), read from a member of each template.
+- A dotenv path is part of each script (`--dotenv config/dev.env`), and
+  `setu devtool enable` writes a Node `dev` script one flag per file
+  `envFilePath` lists. Preflight reads each path by the CLI's own rule
+  (relative, plain segments, not `*.example`) and compares the rest exactly;
+  repeated flags are accepted in the Node `dev` script only.
+- `setu devtool enable` does not replace a `dev` script or `check` task an
+  earlier CLI wrote: it prints the line to use. A refused launch therefore
+  names the file and points there.
+- The CLI depends on `@setu-ts/secrets-plugin`, which joins the release set,
+  and on `smol-toml`. A Deno project's import map also names
+  `npm:@setu-ts/cli` itself. `--env-file` was renamed `--dotenv`.
+- `token-confined`, `discarded` and the `pg`, `mysql2` and `mongodb` trace kinds
+  are added to observation families the devtool does not read.
+
 This register replaces the earlier M98 proposal baseline. It records observed
 implementation behavior and extension requirements. D02 now has
 [local end-to-end evidence](d02-validation.md); released-package and VSIX
@@ -72,13 +102,13 @@ private framework modules into the extension.
 
 | Source                                                                                                                                                                                                                                                                                                                      | Implemented surface                                                   | Consumer                  |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------- |
-| [Common diagnostics types](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/common/src/services/diagnostics.ts) and [application interface](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/common/src/plugin.ts)                        | Optional `IApplication.diagnostics`, snapshot and cursor-based reader | D02 adapter, D03 views    |
-| [Kernel collector](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/kernel/src/diagnostics/collector.ts) and [projection rules](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/kernel/src/diagnostics/projection.ts)                    | Opt-in collection, exact label approvals, bounded topology/events     | D03 interpretation        |
-| [Connector exports](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/diagnostics-plugin/src/index.ts) and [interfaces](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/diagnostics-plugin/src/interfaces/index.ts)                       | Plugin and injected native client                                     | D02 launch/client adapter |
-| [Client implementation](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/diagnostics-plugin/src/client/client.ts) and [protocol validation](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/diagnostics-plugin/src/protocol/protocol.ts) | Authenticated, serialized reads; limitations below                    | D02 connection policy     |
-| [Protocol v1](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/docs/diagnostics-protocol.md) and [plugin lifecycle](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/diagnostics-plugin/src/plugin/diagnostics-plugin.ts)                          | Signed loopback HTTP, finite sessions, teardown                       | D02 trust boundary        |
-| [Development entry](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/cli/src/devtool/dev-entry.ts) and [enable planner](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/cli/src/devtool/planner.ts)                                      | M98c `main.dev.ts`, `dev` task and credential reads                   | D02 preflight/launch      |
-| [Workspace manifest](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/cli/src/workspace/manifest.ts) and [development runner](https://github.com/setu-ts/setu-ts/blob/5b5d0d0f9f915e90ba9084a47c8e259bbe46897d/packages/cli/src/workspace/dev-runner.ts)                           | Member `devtoolPort`, selection and credential isolation              | D01 discovery, D02 launch |
+| [Common diagnostics types](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/packages/common/src/services/diagnostics.ts) and [application interface](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/packages/common/src/plugin.ts)                        | Optional `IApplication.diagnostics`, snapshot and cursor-based reader | D02 adapter, D03 views    |
+| [Kernel collector](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/packages/kernel/src/diagnostics/collector.ts) and [projection rules](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/packages/kernel/src/diagnostics/projection.ts)                    | Opt-in collection, exact label approvals, bounded topology/events     | D03 interpretation        |
+| [Connector exports](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/packages/diagnostics-plugin/src/index.ts) and [interfaces](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/packages/diagnostics-plugin/src/interfaces/index.ts)                       | Plugin and injected native client                                     | D02 launch/client adapter |
+| [Client implementation](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/packages/diagnostics-plugin/src/client/client.ts) and [protocol validation](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/packages/diagnostics-plugin/src/protocol/protocol.ts) | Authenticated, serialized reads; limitations below                    | D02 connection policy     |
+| [Protocol v1](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/docs/diagnostics-protocol.md) and [plugin lifecycle](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/packages/diagnostics-plugin/src/plugin/diagnostics-plugin.ts)                          | Signed loopback HTTP, finite sessions, teardown                       | D02 trust boundary        |
+| [Development entry](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/packages/cli/src/devtool/dev-entry.ts) and [enable planner](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/packages/cli/src/devtool/planner.ts)                                      | M98c `main.dev.ts`, `dev` task and credential reads                   | D02 preflight/launch      |
+| [Workspace manifest](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/packages/cli/src/workspace/manifest.ts) and [development runner](https://github.com/setu-ts/setu-ts/blob/42057574883ae335caa0d75ca0a4c43b411a4495/packages/cli/src/workspace/dev-runner.ts)                           | Member `devtoolPort`, selection and credential isolation              | D01 discovery, D02 launch |
 
 ## M98a: data and interpretation
 
@@ -284,7 +314,7 @@ validates them and exits with a value-free message when missing/malformed. It
 passes `maxSessionLifetimeMs: 28_800_000` to the plugin, and a composition probe
 plugin makes it exit when `setu.config.ts` did not pass the devtool composition
 through (M101f); that message names the CLI at the pin,
-`npm:@setu-ts/cli@0.12.0`. An entry or workspace runner written by an earlier CLI
+`npm:@setu-ts/cli@0.14.1`. An entry or workspace runner written by an earlier CLI
 therefore differs from the catalog, and preflight refuses it as a stale
 scaffold. It
 never generates credentials, writes an env file, or prints their values. The

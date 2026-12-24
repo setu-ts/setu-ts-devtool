@@ -26,10 +26,10 @@ the framework repository and its own milestone branch. Each devtool
 implementation milestone gets its own branch and keeps its follow-up fixes there
 until merge.
 
-The contract register is pinned to the framework `v0.12.0` release commit
-`5b5d0d0f9f915e90ba9084a47c8e259bbe46897d` (`scripts/framework-pin.json`), and
+The contract register is pinned to the framework `v0.14.1` release commit
+`42057574883ae335caa0d75ca0a4c43b411a4495` (`scripts/framework-pin.json`), and
 the release set is `scripts/framework-release.json`. The devtool accepts the
-development entry and scripts `cli@0.12.0` generates for a Deno or Node
+development entry and scripts `cli@0.14.1` generates for a Deno or Node
 project, whether written by `setu new --devtool` or `setu devtool enable`.
 
 ## Develop and verify

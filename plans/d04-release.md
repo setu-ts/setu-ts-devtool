@@ -21,7 +21,7 @@ remote attachment, source inspection, application-output capture, or automatic
 launch/restart.
 
 The first support claim is **Linux x64 desktop Code OSS 1.138.0 and Cursor
-3.33.38 (VS Code 1.147.0 base) in its editor window, with Workspace Trust on, local `file:` workspaces, and Setu-TS 0.12.0 applications on Deno 2.9.6
+3.33.38 (VS Code 1.147.0 base) in its editor window, with Workspace Trust on, local `file:` workspaces, and Setu-TS 0.14.1 applications on Deno 2.9.6
 or on Node 24 (from 24.22.1) with npm 11 under `tsx`**, standalone or as a
 workspace member. Bun projects, and a Setu-TS workspace nested inside another
 npm workspace, are refused. Browser, remote/SSH/WSL/container/Codespaces,
@@ -39,21 +39,24 @@ D06 (merged as setu-ts-devtool#15) pinned the contract to the `v0.11.0` release
 commit `446d94723cbb0a853dd303022d6c9896ac17bdcd`. D04's first commit moves the
 pin to the `v0.12.0` release commit, regenerates the recipe catalog for both
 runtimes and reruns the D02–D06 exercises on it (see "Framework 0.12.0 changes
-that reach the launch"). Since `v0.9.0` the framework publishes only to npm.
+that reach the launch"). On 2026-12-24 the maintainer moved the pin to the
+`v0.14.1` release commit, before the release (see "Framework 0.14.1 changes that
+reach the launch"). Since `v0.9.0` the framework publishes only to npm.
 `@setu-ts/cli` declares `engines.node` `^22.23.4 || ^24.22.1 || >=26.12.1`
 (_develop_); the framework's Deno lane pins Deno `2.9.6`.
 
 | Component                     | Required release | D04 consumer                                                                          |
 | ----------------------------- | ---------------- | ------------------------------------------------------------------------------------- |
-| `@setu-ts/common`             | `0.12.0`         | Extension DTO types and diagnostics-client dependency                                 |
-| `@setu-ts/diagnostics-plugin` | `0.12.0`         | Bundled public `createDiagnosticsClient`; also a fixture development dependency       |
-| `@setu-ts/kernel`             | `0.12.0`         | Real standalone/workspace fixture application                                         |
-| `@setu-ts/runtime`            | `0.12.0`         | Fixture runtime                                                                       |
-| `@setu-ts/testing`            | `0.12.0`         | Listed in every generated project's dependencies                                      |
-| `@setu-ts/cli`                | `0.12.0`         | Public `setu` bin generates the qualification fixtures                                |
+| `@setu-ts/common`             | `0.14.1`         | Extension DTO types and diagnostics-client dependency                                 |
+| `@setu-ts/diagnostics-plugin` | `0.14.1`         | Bundled public `createDiagnosticsClient`; also a fixture development dependency       |
+| `@setu-ts/kernel`             | `0.14.1`         | Real standalone/workspace fixture application                                         |
+| `@setu-ts/runtime`            | `0.14.1`         | Fixture runtime                                                                       |
+| `@setu-ts/testing`            | `0.14.1`         | Listed in every generated project's dependencies                                      |
+| `@setu-ts/secrets-plugin`     | `0.14.1`         | A dependency of the published CLI                                                     |
+| `@setu-ts/cli`                | `0.14.1`         | Public `setu` bin generates the qualification fixtures                                |
 | Node                          | `24.22.1`        | Runs the CLI, the extension host build and the inspected Node fixtures                |
 | npm                           | `11.19.1`        | Bundled with that Node; runs the Node fixtures' `dev` script and installs their locks |
-| `tsx`                         | `4.23.15`        | Node fixtures' TypeScript runner, at the framework lock's version (_develop_)         |
+| `tsx`                         | `4.23.16`        | Node fixtures' TypeScript runner, the newest at the release set's publication         |
 | Deno                          | `2.9.6`          | Inspected Deno application runtime                                                    |
 | Code OSS                      | `1.138.0`        | Independently identified installed-extension host                                     |
 | Cursor                        | `3.33.38`        | Independently identified installed-extension host (VS Code `1.147.0` base)            |
@@ -68,12 +71,12 @@ the preparation script copies there first), so its full dependency graph is
 pinned too.
 
 Generated projects name the framework with caret ranges: Deno projects as
-`npm:@setu-ts/<pkg>@^0.12.0` in the import map, Node projects as
-`"@setu-ts/<pkg>": "^0.12.0"` in `package.json`. The preparation step rewrites
-each to the exact `0.12.0` and freezes each fixture's own lock (below), so no
+`npm:@setu-ts/<pkg>@^0.14.1` in the import map, Node projects as
+`"@setu-ts/<pkg>": "^0.14.1"` in `package.json`. The preparation step rewrites
+each to the exact `0.14.1` and freezes each fixture's own lock (below), so no
 caret range, newest release or mixed local/published package is accepted. A
-user's project keeps the caret range the CLI wrote; while `0.12.0` is the only
-`0.12.x` release, that range resolves to the qualified set.
+user's project keeps the caret range the CLI wrote; while `0.14.1` is the newest
+`0.14.x` release, that range resolves to the qualified set.
 
 The CLI's renderer helpers are internal. D04 does not import
 `src/devtool/dev-entry.ts`, `src/workspace/dev-runner.ts` or any other
@@ -81,7 +84,7 @@ unpublished subpath. It runs only the published `setu` bin. The checked-in
 fixture overlay adds only deterministic `/ready`, `/items`, hostile-label and
 stress routes; the generated entry, tasks, scripts, runner and manifests stay
 CLI output. The preparation audit rejects any generated framework dependency
-that is not rewritten to an exact `0.12.0` specifier and verifies each fixture's
+that is not rewritten to an exact `0.14.1` specifier and verifies each fixture's
 lock hash before launch.
 
 ## Framework 0.12.0 changes that reach the launch
@@ -102,6 +105,21 @@ The generated entry still reads only `SETU_DEVTOOL_SESSION_ID` and
 `SETU_DEVTOOL_SESSION_KEY`; `SETU_DEVTOOL_MEMBER` is read only by the workspace
 runner, whose root script loads no dotenv. These are independent-review items
 for the pin-move commit (`AGENTS.md`: credentials and process ownership).
+
+## Framework 0.14.1 changes that reach the launch
+
+Measured on 2026-12-24 against the `v0.14.1` tag and the published `cli@0.14.1`.
+The details are in the
+[contract register](../docs/framework-compatibility.md).
+
+| Change                                                                                 | D04 consequence                                                                                                                         |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| New development entry; the Node one prints a `localhost` address                       | Catalog regenerated. The auditor sets aside those two exact printed statements; every other `localhost` address still fails             |
+| Node `dev` loads `instrumentation.mjs` and the dotenv                                  | The selected application now reads its dotenv: pairing is exercised with a file that sets the session pair, and `NODE_OPTIONS=""` holds |
+| Deno members' `start` gains `NODE_ENV=production`                                      | `siblingTasks` in the catalog, from scaffolds, in both preparations                                                                     |
+| Dotenv paths are part of the scripts                                                   | Preflight accepts any path the CLI's rule accepts, and compares the rest exactly                                                        |
+| `setu devtool enable` leaves an earlier `dev` script alone                             | A refused launch names the file that differs, or the port, and says what to run                                                         |
+| The CLI depends on `@setu-ts/secrets-plugin`; Deno import maps name `npm:@setu-ts/cli` | Seven packages in the release set; the pinning step reads that key                                                                      |
 
 ## Work that can proceed and hard blockers
 
@@ -781,9 +799,10 @@ a separate, explicitly authorized action.
    informational). On 2026-12-24 the maintainer rejected the panel's
    presentation: the lanes prove it safe and correct, not usable. The
    inspection panel, project list and launch prompt text are redesigned on
-   `feat/d04-inspection-redesign`, which supersedes `703eeeb9`. Remaining: a
-   new candidate, every row, the renewed review (the display boundary
-   changed), then the release.
+   `feat/d04-inspection-redesign`, which supersedes `703eeeb9`. The same
+   day the maintainer moved the pin to `v0.14.1` on that branch. Remaining: a
+   new candidate, every row, the renewed review (the display boundary and
+   the launch checks changed), then the release.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive

@@ -418,6 +418,7 @@ export async function collectGenerated(
     runner: [],
     rootTask: [],
     tasks: [],
+    siblingTasks: [],
   };
   const node = {
     standalone: [],
@@ -462,6 +463,11 @@ export async function collectGenerated(
       const path = join(at, "apps", member);
       const found = await project(path, runtime, true);
       if (strict) require(found, path);
+      // The runner starts an unselected member's `start`, instrumented or not.
+      if (runtime === "deno")
+        deno.siblingTasks.push(
+          (await json(join(path, "deno.json"))).tasks?.start,
+        );
       if (!found && runtime === "node")
         node.siblingScripts.push(
           (await json(join(path, "package.json"))).scripts?.["start:dev"],

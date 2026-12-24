@@ -33,6 +33,51 @@ execFileSync("tar", ["-xf", "-", "-C", root], { input: archive });
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 await mkdir(".tmp/artifacts", { recursive: true });
 const alias = { "@setu-ts/common": `${root}/packages/common/src/index.ts` };
+// Third-party packages the prepared sources import, installed once at the
+// versions the framework locks: the CLI bundle's parsers, and what the Node
+// test fixtures run the sources with under tsx.
+const lock = await readFile(resolve(source, "pnpm-lock.yaml"), "utf8");
+const locked = (name) => {
+  const escaped = name.replace(/[/@.-]/g, (c) => "\\" + c);
+  const version = new RegExp(`^ {2}'?${escaped}@([0-9][^:(']*)`, "m").exec(
+    lock,
+  )?.[1];
+  if (version === undefined)
+    throw new Error(`The framework lock has no ${name}`);
+  return version;
+};
+const fixtureDeps = resolve(".tmp/node-fixture-deps");
+await rm(fixtureDeps, { recursive: true, force: true });
+await mkdir(fixtureDeps, { recursive: true });
+await writeFile(
+  `${fixtureDeps}/package.json`,
+  JSON.stringify({
+    private: true,
+    dependencies: Object.fromEntries(
+      ["hono", "@hono/node-server", "ipaddr.js", "smol-toml", "tsx"].map(
+        (name) => [name, locked(name)],
+      ),
+    ),
+  }),
+);
+execFileSync(
+  "npm",
+  [
+    "install",
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund",
+    "--loglevel=error",
+  ],
+  { cwd: fixtureDeps, stdio: "inherit", timeout: 300000 },
+);
+const cliAlias = {
+  ...alias,
+  "@setu-ts/runtime": `${root}/packages/runtime/src/index.ts`,
+  "@setu-ts/secrets-plugin": `${root}/packages/secrets-plugin/src/index.ts`,
+  "ipaddr.js": `${fixtureDeps}/node_modules/ipaddr.js`,
+  "smol-toml": `${fixtureDeps}/node_modules/smol-toml`,
+};
 await build({
   stdin: {
     contents: `export { createDiagnosticsClient } from ${JSON.stringify(root + "/packages/diagnostics-plugin/src/index.ts")};`,
@@ -47,14 +92,14 @@ await build({
 });
 await build({
   stdin: {
-    contents: `export { renderDevEntry } from './packages/cli/src/devtool/dev-entry.ts'; export { workspaceDevRunner } from './packages/cli/src/workspace/dev-runner.ts'; export { workspaceProfile } from './packages/cli/src/workspace/runtime-profile.ts'; export { devtoolTasks } from './packages/cli/src/templates/project-files.ts'; export { NODE_DEVTOOL_DEV_SCRIPT } from './packages/cli/src/devtool/npm-manifest.ts'; export { TEMPLATES } from './packages/cli/src/constants.ts';`,
+    contents: `export { renderDevEntry } from './packages/cli/src/devtool/dev-entry.ts'; export { workspaceDevRunner } from './packages/cli/src/workspace/dev-runner.ts'; export { workspaceProfile } from './packages/cli/src/workspace/runtime-profile.ts'; export { devtoolTasks } from './packages/cli/src/templates/project-files.ts'; export { nodeDevtoolDevScript, nodeDevtoolEnvFileFlag } from './packages/cli/src/devtool/npm-manifest.ts'; export { TEMPLATES } from './packages/cli/src/constants.ts';`,
     resolveDir: root,
   },
   outfile: ".tmp/artifacts/generator.mjs",
   bundle: true,
   platform: "node",
   format: "esm",
-  alias,
+  alias: cliAlias,
 });
 const generator = await import(
   pathToFileURL(resolve(".tmp/artifacts/generator.mjs")).href
@@ -78,7 +123,11 @@ const format = (text) =>
 const variants = (text) => [
   ...new Set([normalize(text), normalize(format(text))]),
 ];
-for (const name of ["NODE_DEVTOOL_DEV_SCRIPT", "TEMPLATES"])
+for (const name of [
+  "nodeDevtoolDevScript",
+  "nodeDevtoolEnvFileFlag",
+  "TEMPLATES",
+])
   if (generator[name] === undefined)
     throw new Error(`The pinned CLI does not export ${name}`);
 const profile = generator.workspaceProfile("deno");
@@ -110,10 +159,7 @@ await build({
   bundle: true,
   platform: "node",
   format: "esm",
-  alias: {
-    ...alias,
-    "@setu-ts/runtime": `${root}/packages/runtime/src/index.ts`,
-  },
+  alias: cliAlias,
   external: ["esbuild", "prettier", "tsx", "@hono/node-server", "ws"],
   banner: {
     js: "import{createRequire}from'module';const require=createRequire(import.meta.url);",
@@ -188,7 +234,7 @@ for (const template of ["none", ...generator.TEMPLATES]) {
 }
 // `setu devtool enable` formats a Node entry with the project's own Prettier
 // settings, so its rendering differs from `setu new --devtool`'s (measured on
-// cli@0.12.0). Both are what a user's project can hold. A member enabled at
+// cli@0.12.0; 0.14.1 writes one). Every one is what a user's project can hold. A member enabled at
 // another port is compared at the placeholder, as entryMatches compares it.
 cli("new", "app-enabled", "--runtime", "node", "--yes", "--dir", ".");
 cli("devtool", "enable", "--devtool-port", "49191", "--dir", "app-enabled");
@@ -215,7 +261,8 @@ const node = {
   siblingScripts: [...siblingScripts].sort(),
 };
 if (
-  node.devScript !== generator.NODE_DEVTOOL_DEV_SCRIPT ||
+  node.devScript !==
+    generator.nodeDevtoolDevScript(generator.nodeDevtoolEnvFileFlag()) ||
   (await json("ws/apps/api/package.json")).scripts?.dev !== node.devScript ||
   node.rootScript !== nodeProfile.runAll ||
   ![...node.standalone, ...node.member].every((entry) =>
@@ -273,42 +320,37 @@ for (const template of ["none", ...generator.TEMPLATES])
       throw new Error(`Template ${template} (${style}) rendered no dev task`);
     denoTasks.add(task);
   }
+// The workspace runner starts every unselected Deno member with its `start`
+// task, which differs from `dev` by more than the entry (`NODE_ENV=production`
+// since 0.14.1), so it is read from a member of each template.
+cli(
+  "new",
+  "d-ws",
+  "--workspace",
+  "--runtime",
+  "deno",
+  "--port",
+  "43100",
+  "--yes",
+  "--dir",
+  ".",
+);
+const denoSiblingTasks = new Set();
+for (const template of ["none", ...generator.TEMPLATES]) {
+  cli(
+    "generate",
+    "app",
+    `m-${template}`,
+    ...(template === "none" ? [] : ["--template", template]),
+    "--dir",
+    "d-ws",
+  );
+  const task = (await json(`d-ws/apps/m-${template}/deno.json`)).tasks?.start;
+  if (typeof task !== "string")
+    throw new Error(`Template ${template} rendered no start task`);
+  denoSiblingTasks.add(task);
+}
 await rm(scratch, { recursive: true, force: true });
-// Node test fixtures run the prepared sources under tsx; their third-party
-// imports are installed once, at the versions the framework locks.
-const lock = await readFile(resolve(source, "pnpm-lock.yaml"), "utf8");
-const locked = (name) => {
-  const escaped = name.replace(/[/@-]/g, (c) => "\\" + c);
-  const version = new RegExp(`^ {2}'?${escaped}@([0-9][^:(']*)`, "m").exec(
-    lock,
-  )?.[1];
-  if (version === undefined)
-    throw new Error(`The framework lock has no ${name}`);
-  return version;
-};
-const fixtureDeps = resolve(".tmp/node-fixture-deps");
-await rm(fixtureDeps, { recursive: true, force: true });
-await mkdir(fixtureDeps, { recursive: true });
-await writeFile(
-  `${fixtureDeps}/package.json`,
-  JSON.stringify({
-    private: true,
-    dependencies: Object.fromEntries(
-      ["hono", "@hono/node-server", "tsx"].map((name) => [name, locked(name)]),
-    ),
-  }),
-);
-execFileSync(
-  "npm",
-  [
-    "install",
-    "--ignore-scripts",
-    "--no-audit",
-    "--no-fund",
-    "--loglevel=error",
-  ],
-  { cwd: fixtureDeps, stdio: "inherit", timeout: 300000 },
-);
 const recipes = {
   commit: pin.commit,
   standalone: variants(
@@ -326,6 +368,7 @@ const recipes = {
   runner: variants(generator.workspaceDevRunner(profile).contents),
   rootTask: profile.runAll,
   tasks: [...denoTasks].sort(),
+  siblingTasks: [...denoSiblingTasks].sort(),
   node,
 };
 await writeFile(

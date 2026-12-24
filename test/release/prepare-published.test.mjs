@@ -398,7 +398,7 @@ async function generatedTrees(root) {
   const templates = join(fixtures, "templates");
   const deno = (task, entryText = ENTRY(49191)) => ({
     "main.dev.ts": entryText,
-    "deno.json": { tasks: { dev: task } },
+    "deno.json": { tasks: { dev: task, start: `prod ${task}` } },
   });
   const node = (entryText = ENTRY(49191)) => ({
     "main.dev.ts": entryText,
@@ -427,7 +427,7 @@ async function generatedTrees(root) {
     deno("deno run a", ENTRY(49194)),
   );
   add("templates/deno-ws/apps/m-full-stack-default", {
-    "deno.json": { tasks: { "start:dev": "s" } },
+    "deno.json": { tasks: { "start:dev": "s", start: "prod s" } },
   });
   add("templates/node-ws", {
     "scripts/dev.mjs": "n-runner",
@@ -443,7 +443,9 @@ async function generatedTrees(root) {
     "deno.json": { tasks: { dev: "root" } },
   });
   add("d04-deno-ws/apps/api", deno("deno run a"));
-  add("d04-deno-ws/apps/worker", { "deno.json": { tasks: {} } });
+  add("d04-deno-ws/apps/worker", {
+    "deno.json": { tasks: { start: "prod deno run a" } },
+  });
   add("d04-node", node());
   add("d04-node-ws", {
     "scripts/dev.mjs": "n-runner",
@@ -483,6 +485,11 @@ test("generated sources are collected per runtime, members at the placeholder", 
       [...new Set(generated.deno.tasks)],
       ["deno run a", "deno run b"],
     );
+    // Every member's start, instrumented or not; never a standalone's.
+    assert.deepEqual([...new Set(generated.deno.siblingTasks)].sort(), [
+      "prod deno run a",
+      "prod s",
+    ]);
     assert.deepEqual([...new Set(generated.deno.member)], [ENTRY(49191)]);
     assert.deepEqual([...new Set(generated.node.member)], [ENTRY(49191)]);
     assert.deepEqual(

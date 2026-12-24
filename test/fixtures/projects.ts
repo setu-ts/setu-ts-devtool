@@ -96,7 +96,7 @@ export async function frameworkImports(): Promise<Record<string, string>> {
 }
 export async function preparedProject(
   workspace = false,
-  options: { envFile?: boolean } = {},
+  options: { envFile?: string } = {},
 ): Promise<{
   root: string;
   port: number;
@@ -123,10 +123,14 @@ export async function createApp(_env, options = {}) {
 `;
   // The catalog's minimal task, or the dotenv-loading one the rest,
   // microservice and class-based templates write, which needs a .env beside
-  // it. Since 0.12.0 every read-access task also loads a dotenv.
-  const task = recipes.tasks.find(
-    (t) => t.includes("--env-file") === (options.envFile ?? false),
-  )!;
+  // it. Since 0.12.0 every read-access task also loads a dotenv, at the path
+  // the project chose.
+  const loads = (t: string) =>
+    t.includes("--env-file") === (options.envFile !== undefined);
+  const at = (t: string) => t.replace("=.env", `=${options.envFile}`);
+  const task = at(recipes.tasks.find(loads)!);
+  // What the runner starts an unselected member with.
+  const start = at(recipes.siblingTasks.find(loads)!);
   if (workspace) {
     await mkdir(join(root, "scripts"), { recursive: true });
     await writeFile(join(root, "scripts/dev.ts"), recipes.runner[0]!);
@@ -164,7 +168,7 @@ export async function createApp(_env, options = {}) {
       await writeFile(
         join(dir, "deno.json"),
         JSON.stringify({
-          tasks: { start: task.replace("main.dev.ts", "main.ts"), dev: task },
+          tasks: { start, dev: task },
         }),
       );
       await writeFile(join(dir, "setu.config.ts"), config(number));
@@ -182,7 +186,7 @@ export async function createApp(_env, options = {}) {
       join(root, "deno.json"),
       JSON.stringify({
         imports,
-        tasks: { dev: task, start: task.replace("main.dev.ts", "main.ts") },
+        tasks: { dev: task, start },
       }),
     );
     await writeFile(join(root, "setu.config.ts"), config(appPort));
@@ -207,7 +211,7 @@ const FRAMEWORK_PACKAGES = [
  */
 export async function preparedNodeProject(
   workspace = false,
-  options: { entry?: (text: string) => string } = {},
+  options: { entry?: (text: string) => string; envFile?: string } = {},
 ): Promise<{
   root: string;
   port: number;
@@ -220,6 +224,10 @@ export async function preparedNodeProject(
     appPort = await freePort(),
     siblingPort = await freePort();
   const node = recipes.node;
+  const devScript = node.devScript.replace(
+    "=.env",
+    `=${options.envFile ?? ".env"}`,
+  );
   // The pinned CLI's sibling `start:dev` for a main.ts member (tsx watch).
   const watchScript = node.siblingScripts.find((s) => s.includes(" watch "))!;
   await cp(
@@ -310,11 +318,11 @@ export async function createApp(_env, options = {}) {
           type: "module",
           scripts: {
             "start:dev": watchScript,
-            ...(name === "api" ? { dev: node.devScript } : {}),
+            ...(name === "api" ? { dev: devScript } : {}),
           },
         }),
       );
-      // The sibling script preloads it, as every generated Node member has.
+      // Every generated Node script preloads it.
       await writeFile(join(dir, "instrumentation.mjs"), "export {};\n");
       await writeFile(join(dir, "tsconfig.json"), tsconfig("../../"));
       await writeFile(join(dir, "setu.config.ts"), config(number));
@@ -328,10 +336,11 @@ export async function createApp(_env, options = {}) {
       JSON.stringify({
         name: "fixture",
         type: "module",
-        scripts: { dev: node.devScript, "start:dev": watchScript },
+        scripts: { dev: devScript, "start:dev": watchScript },
         dependencies: { "@setu-ts/kernel": "0.0.0-fixture" },
       }),
     );
+    await writeFile(join(root, "instrumentation.mjs"), "export {};\n");
     await writeFile(join(root, "tsconfig.json"), tsconfig("./"));
     await writeFile(join(root, "setu.config.ts"), config(appPort));
     await writeFile(join(root, "main.dev.ts"), entry(node.standalone[0]!));

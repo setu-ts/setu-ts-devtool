@@ -2,7 +2,11 @@ import * as vscode from "vscode";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import type { Project } from "../discovery/discover";
-import { prepareLaunch } from "../launch/preflight";
+import {
+  GeneratedFileError,
+  generatedFileMessage,
+  prepareLaunch,
+} from "../launch/preflight";
 import {
   resolveDeno,
   resolveNode,
@@ -79,6 +83,7 @@ export function connectCommands(
     status,
     vscode.commands.registerCommand("setuDevtool.launch", async () => {
       if (guard() || session.busy) return;
+      let refusal: string | undefined;
       await session.start(async (signal) => {
         const project = selected();
         if (!project) throw new Error();
@@ -103,7 +108,21 @@ export function connectCommands(
         if (port === null) throw new Error();
         signal.throwIfAborted();
         if (guard() || selected()?.id !== generation) throw new Error();
-        const descriptor = await prepareLaunch(project, port);
+        const chosenPort = port;
+        const prepare = async () => {
+          try {
+            return await prepareLaunch(project, chosenPort);
+          } catch (error) {
+            if (error instanceof GeneratedFileError)
+              refusal = generatedFileMessage(
+                error,
+                chosenPort,
+                project.member !== null,
+              );
+            throw error;
+          }
+        };
+        const descriptor = await prepare();
         // The executable kind follows the selection; the start message follows
         // fresh discovery. They must agree (D06 review F3).
         if (descriptor.runtime !== project.runtime) throw new Error();
@@ -139,7 +158,7 @@ export function connectCommands(
           throw new Error();
         if (node) await verifyNode(executable);
         else await verifyDeno(executable);
-        const fresh = await prepareLaunch(project, port);
+        const fresh = await prepare();
         // A runtime change also changes which manifests are read, so the
         // fingerprint covers it here.
         if (fresh.fingerprint !== descriptor.fingerprint) throw new Error();
@@ -149,9 +168,10 @@ export function connectCommands(
       });
       if (session.status().state === "Failed")
         void vscode.window.showErrorMessage(
-          selected()?.runtime === "node"
-            ? "Setu-TS could not prepare, launch or verify the connection. Check the prepared project, that its dependencies are installed, and that Node 24.22.1 or later on the 24 line with npm 11 is on PATH or set in setuDevtool.nodePath."
-            : "Setu-TS could not prepare, launch or verify the connection. Check the prepared project and qualified Deno installation.",
+          refusal ??
+            (selected()?.runtime === "node"
+              ? "Setu-TS could not prepare, launch or verify the connection. Check that the project's dependencies are installed, and that Node 24.22.1 or later on the 24 line with npm 11 is on PATH or set in setuDevtool.nodePath."
+              : "Setu-TS could not prepare, launch or verify the connection. Check that the project's dependencies are installed, and that Deno 2.9.6 is on PATH or set in setuDevtool.denoPath."),
         );
     }),
     vscode.commands.registerCommand("setuDevtool.stop", () => session.stop()),

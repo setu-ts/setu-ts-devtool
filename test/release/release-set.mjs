@@ -1,9 +1,9 @@
-// A valid release set for tests: six packages at 0.12.0 from the registry.
+// A valid release set for tests: seven packages at one version from the registry.
 import { PACKAGES } from "../../scripts/release/published-framework.mjs";
 
 export const pin = { commit: "c".repeat(40), deno: "2.9.6" };
 /** A distinct integrity per package, so a check against the wrong package's fails. */
-const integrity = (index) => "sha512-" + "ABCDEF"[index].repeat(86) + "==";
+const integrity = (index) => "sha512-" + "ABCDEFG"[index].repeat(86) + "==";
 export const release = {
   commit: pin.commit,
   packages: PACKAGES.map((name, index) => ({
