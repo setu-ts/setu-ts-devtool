@@ -2,8 +2,8 @@
 
 Local development diagnostics for [Setu-TS](https://github.com/setu-ts/setu-ts)
 applications: launch a prepared Deno or Node application from your editor, see
-its plugins and routes as a graph, and follow each request through middleware
-and handlers. Diagnostic data stays on your machine, in memory. No account is
+each request with its status and duration, follow where its time went through
+middleware and handlers, and see how your plugins fit together. Diagnostic data stays on your machine, in memory. No account is
 needed, and the extension is free (MIT).
 
 **Version 0.0.1, free preview.** It qualifies the Setu-TS 0.12.0 release set:
@@ -80,14 +80,43 @@ install its dependencies first; the extension never runs `npm install`.
 2. Run **Setu-TS: Select Project** and pick one. Selecting runs nothing.
 3. Run **Setu-TS: Launch**. For a standalone project, enter the diagnostics
    port the CLI wrote into its `main.dev.ts`. Read the confirmation: it shows
-   the folder, every member that will start, the instrumented one, the Deno or
+   the folder, every member that will start, the one it inspects, the Deno or
    Node executable and the port. Nothing starts until you choose **Launch**.
-4. Run **Setu-TS: Open Inspection**. The panel shows the composition graph and
-   the request timeline; filter them by literal text and select a record for
-   its details.
+4. Run **Setu-TS: Open Inspection**. The panel has four tabs:
+   - **Requests**: every request, newest first. Select one to see how long each
+     middleware and the handler took, and which step failed.
+   - **Composition**: which plugin provides, requires or optionally uses which
+     capability, and the middleware in the order it runs.
+   - **Routes**: each route's requests, failures and slowest time.
+   - **Startup**: how long each startup step took.
+
+   The filter matches the text you see, literally. The line at the bottom says
+   whether any records were lost; open it for the counts.
+
 5. **Clear capture** drops what the panel holds; it does not fetch earlier
    records again. **Stop application** (or **Setu-TS: Stop Application**) ends
    the whole launch.
+
+### Show names in the panel
+
+The application decides which names leave it. Until it approves them, the panel
+shows ids such as `Route r1` or `Plugin p2`. To approve names, list them exactly
+in `setu.config.ts`: replace `diagnostics: devtool.diagnostics` with
+
+```ts
+diagnostics: {
+  ...devtool.diagnostics,
+  labels: {
+    plugins: ["orders-plugin"],
+    capabilities: ["database"],
+    routes: ["/orders", "/orders/:id"],
+    middleware: ["authentication"],
+  },
+},
+```
+
+Launch again to see them. Leave `main.dev.ts` as the CLI generated it: the
+extension refuses to launch a changed one.
 
 **A workspace launch starts every member**, not only the one you selected; only
 the selected member is instrumented. Stop ends all of them.

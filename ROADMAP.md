@@ -176,7 +176,7 @@ contexts must be refused explicitly.
 | ---- | ----------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------- |
 | D01  | Implemented; locally verified       | Extension shell, trust gate, workspace discovery, fixtures, CI | None                                                            | [D01 plan](plans/d01-foundation.md) |
 | D02  | Implemented; independently reviewed | Explicit launch, pairing, bounded reader, teardown             | D01 + M98a–c + local compatibility evidence                     | [D02 plan](plans/d02-connection.md) |
-| D03  | Implemented; independently reviewed | Composition graph, route/middleware views, request timeline    | D01 fixtures for parallel UI work; D02 for integration          | [D03 plan](plans/d03-inspection.md) |
+| D03  | Implemented; independently reviewed | Requests with their steps, composition, routes and startup     | D01 fixtures for parallel UI work; D02 for integration          | [D03 plan](plans/d03-inspection.md) |
 | D03b | Implemented; independently reviewed | Session renewal without relaunch                               | D02; contract pin moved to `v0.10.0` (contains M98o)            | [D03b plan](plans/d03b-renewal.md)  |
 | D04  | In progress; pin moved to `v0.12.0` | Security/compatibility exercises, VSIX, free preview docs      | D01–D03b, D06; framework `0.12.0` released; pinned packages     | [D04 plan](plans/d04-release.md)    |
 | D06  | Implemented; independently reviewed | Node applications: npm project discovery, launch under `tsx`   | D02; framework M126 released; pin moved to that release         | [D06 plan](plans/d06-node.md)       |

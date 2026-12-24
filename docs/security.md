@@ -208,7 +208,7 @@ server.
 Accept only the common diagnostics projections and construct a new display model
 with named fields. Drop unknown fields before IPC; never spread raw objects into
 messages. Show absent labels as opaque IDs and unresolved relationships as
-unknown. Do not try to reconstruct names by reading source files, route schemas,
+unknown, and tell the user that approving names is the application's choice. Do not try to reconstruct names by reading source files, route schemas,
 config values, request payloads or environment. Approving labels remains an
 explicit application-side decision; the extension does not widen approval lists.
 

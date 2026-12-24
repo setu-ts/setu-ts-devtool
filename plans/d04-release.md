@@ -317,8 +317,8 @@ runtime, Deno and Node:
 1. discover and select through native UI;
 2. inspect the modal directory/member/instrumented-target/runtime/port scope
    (the Deno path, or the Node path with its npm version);
-3. launch, pair, issue `/items`, observe graph and request/middleware timeline;
-4. filter and select a record, then Clear and prove the cursor is not rewound;
+3. launch, pair, issue `/items`, observe requests, composition and routes;
+4. filter, select a request and read its steps, then Clear and prove the cursor is not rewound;
 5. hide/reopen the panel, reload the window and prove no capture/session is
    restored or silently reattached;
 6. relaunch explicitly, then Stop and deactivate; and
@@ -381,7 +381,7 @@ paths only.
 
 The stress fixture creates the contract maxima of 1,024 nodes and 4,096 edges,
 then sends 50,000 `/items` requests at concurrency 32. The driver performs 1,000
-literal filter/page/selection changes capped at the specified 20 messages per
+literal filter/tab/selection changes capped at the specified 20 messages per
 second, 100 burst messages to prove rate refusal, 25 Clear cycles and five
 hide/reopen cycles before Stop. Unit evidence still proves exact array/index/
 frame/queue limits; installed evidence must show distinct loss/drop/eviction/
@@ -778,7 +778,12 @@ a separate, explicitly authorized action.
    `577a8eb`: candidate `703eeeb9` passes every row (stress from `38af654`,
    which corrects the harness's filter terms). The renewed independent
    re-review of 2026-12-23 passed it with no blocking defect (V1–V5 low or
-   informational). Remaining: the release.
+   informational). On 2026-12-24 the maintainer rejected the panel's
+   presentation: the lanes prove it safe and correct, not usable. The
+   inspection panel, project list and launch prompt text are redesigned on
+   `feat/d04-inspection-redesign`, which supersedes `703eeeb9`. Remaining: a
+   new candidate, every row, the renewed review (the display boundary
+   changed), then the release.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive
