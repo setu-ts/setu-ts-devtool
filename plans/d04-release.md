@@ -404,8 +404,8 @@ paths only.
 The stress fixture creates the contract maxima of 1,024 nodes and 4,096 edges,
 then sends 50,000 `/items` requests at concurrency 32. The driver performs 1,000
 literal filter/tab/selection changes capped at the specified 20 messages per
-second, 100 burst messages to prove rate refusal, 25 Clear cycles and five
-hide/reopen cycles before Stop. Unit evidence still proves exact array/index/
+second, 100 burst messages to prove rate refusal and the panel's own recovery
+from it, 25 Clear cycles and five hide/reopen cycles before Stop. Unit evidence still proves exact array/index/
 frame/queue limits; installed evidence must show distinct loss/drop/eviction/
 clipping indicators and no stale restoration.
 

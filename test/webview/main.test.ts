@@ -467,6 +467,35 @@ test("a late answer to another tab's filter leaves this tab's alone", () => {
   assert.equal(rows().length, 1);
 });
 
+test("a filter the host never got is asked for again", () => {
+  host.show(sample().capture);
+  type("404");
+  host.send();
+  // The message budget refused the last change of a held Backspace.
+  type("");
+  page.messages.length = 0;
+  host.send();
+  assert.equal(rows().length, 1);
+  const asked = {
+    kind: "filter",
+    version: 1,
+    generation: "panel",
+    text: "",
+    eventPage: 0,
+    nodePage: 0,
+  };
+  assert.deepEqual(page.messages, [asked]);
+  // Refused again, asked again; once answered, no more is asked.
+  page.messages.length = 0;
+  host.send();
+  assert.deepEqual(page.messages, [asked]);
+  host.send();
+  assert.equal(rows().length, 4);
+  assert.deepEqual(page.messages, []);
+  // The host refuses longer text, so the box does not take it.
+  assert.equal((only("input") as unknown as HTMLInputElement).maxLength, 256);
+});
+
 test("Stop clears every tab's filter, as the host does", () => {
   host.show(sample().capture);
   type("404");
