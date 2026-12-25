@@ -1485,6 +1485,11 @@ Not part of the review. The reviewer's text above is unchanged.
 - **The repeated Cursor lane.** The unchanged Restricted Mode lane was run
   again at `0c9fcd4`, before `0b6a0ff` was written, and passed. A later rerun
   replaced that record, so only the final one is kept.
-- **Evidence of record.** The validation record describes the author's runs
-  (`evidence-c5c7e276`). The reviewer's reruns are kept apart in
-  `evidence-c5c7e276-reviewer`.
+- **After the review.** `1a460f5` replaces the trusted control's fixed wait
+  with a bounded read of the trace (CodeRabbit review of PR 22) and tests the
+  missing-Refresh half of W6. The reviewer did not see it. Restricted Mode was
+  rerun with it on both products and passed.
+- **Evidence of record.** The validation record describes the author's runs:
+  the set reviewed is `evidence-c5c7e276`, and the one with the later
+  Restricted Mode reruns is `evidence-c5c7e276-pr22`. The reviewer's reruns are
+  kept apart in `evidence-c5c7e276-reviewer`.

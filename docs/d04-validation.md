@@ -13,7 +13,7 @@ of 2026-12-25 found it releasable for the stated scope.
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Archive                | `setu-ts-devtool-0.0.1.vsix`                                                                                                                              |
 | SHA-256                | `c5c7e2768a81b06cd445d3fe6017e04992ee8979afd98352d4b5d81a6acfa9e8`                                                                                        |
-| Built from             | `main` at `0c9fcd4` (package, reproducibility and every installed run except stress and Restricted Mode, which ran at `0b6a0ff`)                          |
+| Built from             | `main` at `0c9fcd4` (package, reproducibility and every installed run except stress, at `0b6a0ff`, and Restricted Mode, at `1a460f5`)                     |
 | Release set            | `@setu-ts/{common,diagnostics-plugin,kernel,runtime,testing,secrets-plugin,cli}@0.14.1`, resolved before 2026-12-24T07:18:23.071Z, digest `7b191376fbd6…` |
 | Framework commit       | `42057574883ae335caa0d75ca0a4c43b411a4495` (`v0.14.1`)                                                                                                    |
 | Tools                  | Node 24.22.1, npm 11.19.1, `tsx` 4.23.16, Deno 2.9.6                                                                                                      |
@@ -25,8 +25,7 @@ new launch checks and refusal messages (`9781f88`), fixed a message flood that
 closed the panel and a collapsed Route column (`2da5559`), and answered seven
 CodeRabbit findings (`e6600a9`). `4fcab29` changes only release scripts.
 
-**First run, 2026-12-25: 24 pass, 2 fail.** Both failed rows were rerun at
-`0b6a0ff`, which changes release scripts and their tests and nothing packaged.
+**First run, 2026-12-25: 24 pass, 2 fail.** Both failed rows were rerun at `0b6a0ff`, and Restricted Mode again at `1a460f5`; both commits change release scripts and their tests and nothing packaged.
 
 - _Stress, Code - OSS_ failed both attempts with "no clipped relationship was
   shown under load". The panel now keeps a filter per tab, and the last
@@ -40,8 +39,7 @@ CodeRabbit findings (`e6600a9`). `4fcab29` changes only release scripts.
   file gate: the product activated, but no project file access was seen. The
   unchanged lane passed when repeated, with the usual six accesses. The likely
   cause is the control's fixed 3-second wait under `strace`; the trace was not
-  kept, so that is not proven. The control now waits 10 seconds and fails
-  with its own message when the palette has no Refresh. Both products' rows
+  kept, so that is not proven. The control now reads the growing trace until an access the gate would refuse appears, for at most 30 seconds, and fails with its own message when none does or when the palette has no Refresh. Both products' rows
   were rerun with it.
 
 The failed records are kept in `.tmp/release/d04/evidence-c5c7e276-run1`.
@@ -121,7 +119,7 @@ the release digest is `95ebde12`.
   candidate, identical in all nine entries.
 - **Locks.** The root lock (353 packages) and the CLI lock (42) resolve every
   package from `registry.npmjs.org` with integrity.
-- **Coverage.** `npm run test:coverage` (152 tests) and `npm run test:release-unit` (194 tests), both at `0b6a0ff`, keep every source and release-script file at
+- **Coverage.** `npm run test:coverage` (152 tests) and `npm run test:release-unit` (195 tests), both at `1a460f5`, keep every source and release-script file at
   or above 90% branch, function and line coverage.
 
 ## Installed runs
@@ -152,13 +150,13 @@ profile, and both editors read `~/.<product>/argv.json`; only Deno's cache
 stays the user's, so the application runs as it would for the user. A
 fingerprint (path, size, modification time) of the user's `~/.cursor`,
 `~/.vscode-oss`, `~/.vscode-oss-shared`, `~/.config/Cursor` and
-`~/.config/Code - OSS`, 424,210 entries, was identical before the first run, after it and after the reruns.
+`~/.config/Code - OSS`, 424,210 entries, was identical before the first run, after it and after every rerun.
 
 | Row                                           | Code - OSS | Cursor | What it showed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | --------------------------------------------- | ---------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Trusted, Deno and Node, standalone and ws (4) | pass       | pass   | After Select: ports closed, no supervisor, only the editor's JSON language server in the fixture. Modal scope; capture, literal filter, selection, Clear without rewind, hide and reopen; five approved hostile labels shown as text with no effect; every recorded application process (3, 4, 7 and 11 on Code - OSS; 3, 4, 7 and 9 on Cursor) gone after close. Restart: activation proven, nothing restored; a launch on an occupied port failed with the neutral message; relaunch, Stop                                                                                                                                                                                                           |
 | Normal cleanup summary                        | pass       | pass   | Every trusted fixture left no port open and no application process, after the close and after Stop. Code - OSS exited fully; Cursor stays up after its last window (19 editor processes per run, recorded), as it does without the extension                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Restricted (file-traced)                      | pass       | pass   | Restricted Mode shown; no product command offered; no activation; no process touched a Setu-TS file during the invocations. Control: the same copy, trusted, activated the product and tripped the file gate (6 accesses on each)                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Restricted (file-traced)                      | pass       | pass   | Restricted Mode shown; no product command offered; no activation; no process touched a Setu-TS file during the invocations. Control: the same copy, trusted, activated the product and tripped the file gate (it ends at the first reading that shows one: 6 accesses on Code - OSS, 1 on Cursor)                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Workspace Trust off (file-traced)             | pass       | pass   | The product activated when the editor started (activation event `*`), before any command, and its view showed "Turn on Workspace Trust (security.workspace.trust.enabled) to use this extension."; Launch opened no modal or input. Review R1's case: trust turned on in the profile, the editor's own "requires a restart" prompt declined; the view showed "Restart the editor to apply the Workspace Trust change." and Launch opened nothing. Review S1's case: Developer: Restart Extension Host started a new extension host, which still showed the restart refusal, and Launch opened nothing. No process touched a Setu-TS file during any phase; afterwards port 49191 closed, no supervisor |
 | Virtual (file-traced)                         | pass       | pass   | In-memory folder; no product command offered; no activation; no Setu-TS file access                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | Egress, Deno and Node standalone (2)          | pass       | pass   | Under `strace` the extension host, and the product's helper programs it starts (traced `execve`; a helper counts as the product's only when its executable is named `deno` or `node`, which covers the qualified setup, review S2 and T2), reached only `127.0.0.1:49191` (Code - OSS 36 and 38 connections in about 21 s; Cursor 342 and 346 in about 105 s); no DNS, IPv6, proxy or remote attempt. Every proxy connection was the editor's own (Code - OSS one; Cursor 25, to `cursor.sh`, `x.ai` and `gvt1.com` hosts); webview fetch, image and socket blocked; one allowlisted documentation URL                                                                                                 |
@@ -257,7 +255,7 @@ finding blocks. Still open:
 - **W4 (low, harness).** The checks that a reopened panel restores nothing can
   read it before it draws. The trusted records show that they did not; for the
   stress row it cannot be told.
-- **Informational or earlier:** W2, W3, W5, W6, U1–U6, V1, V2, V4 and V5. V3 no
+- **Informational or earlier:** W2, W3, W5, W6 (its Refresh half is now tested, `1a460f5`), U1–U6, V1, V2, V4 and V5. V3 no
   longer applies.
 
 Creating the GitHub release remains a separate, explicitly authorized action.

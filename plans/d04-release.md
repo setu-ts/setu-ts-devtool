@@ -804,7 +804,7 @@ a separate, explicitly authorized action.
    `feat/d04-inspection-redesign`, which supersedes `703eeeb9`. The same
    day the maintainer moved the pin to `v0.14.1` on that branch. It merged as PR 21.
    Candidate `c5c7e276`, built from `main` at `0c9fcd4`, passes every row
-   (stress and Restricted Mode from `0b6a0ff`, which corrects the harness).
+   (stress from `0b6a0ff` and Restricted Mode from `1a460f5`, which correct the harness).
    The
    renewed independent re-review of 2026-12-25 passed it with no blocking
    defect (W1 and W4 low; W2, W3, W5 and W6 informational; all open).
