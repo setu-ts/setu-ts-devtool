@@ -214,6 +214,33 @@ test("steps are named by what they are and how they ended", () => {
   assert.match(only(".pane").textContent, /7 more steps not shown/);
 });
 
+test("the pane does not deny steps that Clear dropped", () => {
+  const application = new Application().event({
+    parentOperationId: "op1",
+    kind: "handler",
+    stage: "handler",
+    nodeId: "r1",
+    atMs: 2,
+    durationMs: 3,
+  });
+  application.capture.clear();
+  application
+    .event({ operationId: "op1", atMs: 1, durationMs: 9 })
+    .event({ operationId: "op2", atMs: 20, durationMs: 1 });
+  host.show(application.capture);
+  rows()[1]?.fire("click");
+  host.send();
+  assert.match(
+    only(".pane").textContent,
+    /Unknown, cleared while running.*No steps are held.*ended before Clear/s,
+  );
+  assert.doesNotMatch(only(".pane").textContent, /reported no steps/);
+  rows()[0]?.fire("click");
+  host.send();
+  assert.match(only(".pane").textContent, /reported no steps/);
+  assert.doesNotMatch(only(".pane").textContent, /Clear/);
+});
+
 test("rows keep their elements, so focus and position survive new frames", () => {
   const application = sample();
   host.show(application.capture);
