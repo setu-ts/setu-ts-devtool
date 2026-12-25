@@ -120,8 +120,10 @@ export class FakeWorkbench {
       this.palette = null;
       this.quick = null;
       this.input = null;
-    } else if (key === "Control+Shift+P") this.palette = { query: "" };
-    else if (key === "Control+A") this.selectAll = true;
+    } else if (key === "Control+Shift+P") {
+      // A modal dialog keeps the shortcut from the workbench.
+      if (!this.dialog) this.palette = { query: "" };
+    } else if (key === "Control+A") this.selectAll = true;
     else if (key === "Enter" && this.input) {
       const { value, onAccept } = this.input;
       this.input = null;
@@ -183,6 +185,10 @@ export class FakeWorkbench {
           ),
           {
             fill: async (value) => {
+              this.beforeFill?.(value);
+              // A real page waits for the input to show, then gives up.
+              if (!this.palette && !this.input)
+                throw new Error("locator.fill: Timeout exceeded");
               if (this.palette) {
                 this.palette.query = value;
                 this.palette.listed = Object.keys(this.commands);

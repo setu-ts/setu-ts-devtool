@@ -38,6 +38,7 @@ Object.assign(timeouts, {
   link: 200,
   ui: 600,
   palette: 1,
+  fill: 50,
   paletteWait: 50,
   refusal: 1,
   decline: 1,
@@ -1052,6 +1053,39 @@ test("the editor's own trust prompt is declined and recorded, nothing else", asy
   const refused = await driveRefusal(ui);
   assert.equal(refused.editorPromptsDeclined.length, 1);
   assert.equal((await driveRefusal(ui)).editorPromptsDeclined.length, 0);
+});
+
+test("a trust prompt that closes the open palette is declined and the search repeated", async () => {
+  for (const entry of [">", `>${TITLES.refresh}`]) {
+    const { ui } = product();
+    const chosen = [];
+    // Cursor asks for a terminal just as the driver starts to type.
+    ui.beforeFill = (value) => {
+      if (value !== entry || chosen.length || ui.dialog) return;
+      ui.palette = null;
+      ui.showDialog(
+        "Do you trust the authors of the files in this folder?",
+        ["Manage", "Cancel", "Trust Folder & Continue"],
+        (button) => chosen.push(button),
+      );
+    };
+    assert.equal(await runCommand(ui, "refresh"), true, entry);
+    assert.deepEqual(chosen, ["Cancel"], entry);
+  }
+  // One that closes after each search never says that a command is missing.
+  const closing = product().ui;
+  closing.beforeFill = (value) => {
+    if (value !== ">") setTimeout(() => (closing.palette = null));
+  };
+  delete closing.commands[TITLES.refresh];
+  await assert.rejects(runCommand(closing, "refresh"), /kept closing/);
+  // A palette that never takes text is reported, not read as a missing command.
+  const { ui } = product();
+  ui.beforeFill = () => (ui.palette = null);
+  await assert.rejects(
+    runCommand(ui, "refresh"),
+    /Timed out waiting for the command palette.*fill/,
+  );
 });
 
 import {

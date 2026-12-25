@@ -147,6 +147,8 @@ export const timeouts = {
   link: 60_000,
   ui: 30_000,
   palette: 400,
+  // How long an open palette may take to accept text before it is reopened.
+  fill: 2000,
   // How long a palette search may take to list a command (a cold or traced
   // window can be slow); an absent command is waited for in full.
   paletteWait: 5000,
@@ -249,11 +251,29 @@ async function openPalette(page, input) {
   await input.waitFor({ state: "visible", timeout: timeouts.widget });
 }
 
+/**
+ * Enters the search for `title`. Cursor's trust prompt can close the palette
+ * between opening it and typing: the palette is then opened again, which
+ * declines the prompt first, so a closed palette is never waited on.
+ */
+async function searchPalette(page, input, title, { reopen = false } = {}) {
+  await until(
+    async () => {
+      if (reopen || !(await input.isVisible())) await openPalette(page, input);
+      reopen = false;
+      // Re-entered from empty: the palette lists commands as of the last change.
+      for (const query of [">", ">" + title])
+        await input.fill(query, { timeout: timeouts.fill });
+      return true;
+    },
+    { what: "the command palette" },
+  );
+}
+
 export async function paletteRows(page, title) {
   await page.keyboard.press("Escape");
   const input = page.locator(".quick-input-widget input.input");
-  await openPalette(page, input);
-  await input.fill(">" + title);
+  await searchPalette(page, input, title, { reopen: true });
   const deadline = Date.now() + timeouts.paletteWait;
   for (;;) {
     await sleep(timeouts.palette);
@@ -262,13 +282,14 @@ export async function paletteRows(page, title) {
         .locator(".quick-input-widget .monaco-list-row .label-name")
         .allInnerTexts()
     ).map((row) => row.trim());
-    if (rows.includes(title) || Date.now() >= deadline) return rows;
-    // The palette lists commands as of the query's last change: re-enter it,
-    // so a command registered since (a slow, traced start) is listed. A
-    // palette that closed meanwhile (Cursor's Restricted Mode) is reopened.
-    if (!(await input.isVisible())) await openPalette(page, input);
-    await input.fill(">");
-    await input.fill(">" + title);
+    if (rows.includes(title)) return rows;
+    // Only an open palette can say that a command is missing.
+    if (Date.now() >= deadline && (await input.isVisible())) return rows;
+    if (Date.now() >= deadline + timeouts.ui)
+      throw new Error("The command palette kept closing");
+    // Searched again, so a command registered since (a slow, traced start) is
+    // listed, and a palette that closed meanwhile is reopened.
+    await searchPalette(page, input, title);
   }
 }
 
