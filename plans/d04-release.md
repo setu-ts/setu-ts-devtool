@@ -1,6 +1,8 @@
 # D04 — Free-preview release qualification
 
-Status: in progress. Rebased 2026-11-05 onto framework `0.12.0` and the merged
+Status: released on 2026-12-25 as the GitHub pre-release
+[`v0.0.1`](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.1).
+Rebased 2026-11-05 onto framework `0.12.0` and the merged
 D06 (Node applications); it was first written 2026-09-28 against `0.7.0` on JSR
 and rebased 2026-10-29 onto `v0.10.0`. Facts marked _develop_ were read at
 framework `develop` `703ef0c1` and re-checked on 2026-11-11 against the
@@ -808,7 +810,9 @@ a separate, explicitly authorized action.
    The
    renewed independent re-review of 2026-12-25 passed it with no blocking
    defect (W1 and W4 low; W2, W3, W5 and W6 informational; all open).
-   Remaining: the release.
+   With the maintainer's approval, `c5c7e276` was published on 2026-12-25 as the
+   GitHub pre-release `v0.0.1`, tagged on `main` at `9d16a7e`; a rebuild there is
+   byte-identical.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive
