@@ -78,7 +78,13 @@ const rows = (): Element[] =>
 const cells = (row: Element | undefined): string[] =>
   (row?.children ?? []).map((c) => c.textContent);
 const steps = (within: Element): string[] =>
-  within.find(".step-name").map((s) => s.textContent);
+  within
+    .find(".step")
+    .map((row) =>
+      [...row.find(".step-name"), ...row.find(".step-result")]
+        .map((s) => s.textContent)
+        .join(", "),
+    );
 const type = (text: string): void => {
   const input = only("input");
   input.value = text;
@@ -279,6 +285,36 @@ test("after Clear the pane does not blame a middleware that may have passed an e
     ["request", "warn"],
   );
   assert.match(only(".pane").textContent, /ended before Clear/);
+});
+
+test("the pane says when lost records leave a request's steps in doubt", () => {
+  const middleware = (operationId: string, atMs: number) => ({
+    parentOperationId: operationId,
+    kind: "middleware" as const,
+    stage: "global" as const,
+    nodeId: "m1",
+    outcome: "error" as const,
+    atMs,
+    durationMs: 5,
+  });
+  const root = { outcome: "error" as const, durationMs: 9 };
+  const application = new Application()
+    .event(middleware("op1", 2), 1)
+    .event({ ...root, operationId: "op1", atMs: 1 })
+    .event(middleware("op2", 21))
+    .event({ ...root, operationId: "op2", atMs: 20 });
+  host.show(application.capture);
+  rows()[1]?.fire("click");
+  host.send();
+  assert.deepEqual(steps(only(".pane")), [
+    "Request",
+    "logging, possible cause",
+  ]);
+  assert.match(only(".pane").textContent, /Records were lost while/);
+  rows()[0]?.fire("click");
+  host.send();
+  assert.deepEqual(steps(only(".pane")), ["Request", "logging, failed"]);
+  assert.doesNotMatch(only(".pane").textContent, /Records were lost/);
 });
 
 test("the pane says that steps may be missing although the handler is held", () => {

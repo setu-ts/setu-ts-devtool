@@ -306,15 +306,28 @@ page clipping separately. Counter discontinuity is unknown/reset, not a negative
 loss. Requests are joined to their steps from the retained records on each
 projection, one level deep, so there is no index to prune and no cycle to
 follow. Steps whose request has not arrived are counted as unfinished. A request
-without a handler step reads as "did not reach a handler" only when nothing was
-lost, and as unknown otherwise. Clear is not counted as a loss, but the capture
-keeps the time at which the last cleared record ended: a request that began by
-then reads as unknown, cleared while running. The framework reports every step
-as a direct child of its request; nesting is read from the inclusive intervals
-and is a display aid, not a reported fact. The innermost failed step reads as
-the one that failed. A middleware reads as a possible cause instead when a
-failed step inside it may be missing: when records were lost, or when it began
-by the last cleared record's end and no handler step is held. Durations stay inclusive, nullable timings
+without a handler step reads as "did not reach a handler" only when none of its
+steps can be missing, and as unknown otherwise. The application numbers its
+records without gaps, in the order in which they end, so a gap shows where
+records were lost, and the first record after it ended after all of them. A
+request may lack a lost step only when the gap comes before its own record and
+the request began before that first record ended. Evictions follow the same rule
+with the end of the last evicted record. Records that the application itself
+dropped have no place in the numbers, so they leave every request in doubt.
+Clear is not counted as a loss, but the capture keeps the time at which the last
+cleared record ended: a request that began by then reads as unknown, cleared
+while running. The detail pane says when a request's steps may be missing, and
+why.
+
+The framework reports every step as a direct child of its request; nesting is
+read from the inclusive intervals and is a display aid, not a reported fact. The
+innermost failed step reads as the one that failed. The failed steps directly
+around it passed its error on; beyond a step that did not fail, a further failure
+is another one. A middleware reads as a possible cause instead when a failed step
+inside it may be missing, by the rules above. A held handler does not settle
+that, because it can outlive a step that gave up waiting for it. The framework
+does not record an error thrown between two steps, such as by a route group's
+middleware selector: the middleware around it reads as the one that failed. Durations stay inclusive, nullable timings
 stay unknown, and streaming response production is not full stream time.
 
 ## Presentation protocol

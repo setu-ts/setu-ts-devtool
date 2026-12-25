@@ -53,6 +53,9 @@ code-oss --install-extension setu-ts-devtool-0.0.2.vsix
 ```
 
 For Cursor, install with `cursor --install-extension setu-ts-devtool-0.0.2.vsix`.
+If that release page does not exist yet, version 0.0.2 is not published:
+the [releases page](https://github.com/setu-ts/setu-ts-devtool/releases) lists
+the versions that are, each with its own instructions.
 `sha256sum` must print `setu-ts-devtool-0.0.2.vsix: OK`; do not install a file
 that fails the check.
 

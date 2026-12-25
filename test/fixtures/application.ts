@@ -45,7 +45,8 @@ export class Application {
     });
   }
   event(value: Partial<DiagnosticsEvent>, lost = 0): this {
-    this.sequence++;
+    // The application numbers its records without gaps.
+    this.sequence += 1 + lost;
     this.capture.append(
       {
         version: 1,

@@ -4,6 +4,8 @@ import type {
   DiagnosticsBatch,
 } from "@setu-ts/common";
 const add = (a: number, b: number) => Math.min(Number.MAX_SAFE_INTEGER, a + b);
+export const endOf = (event: DiagnosticsEvent) =>
+  (event.atMs ?? 0) + (event.durationMs ?? 0);
 export class Capture {
   snapshot: DiagnosticsSnapshot | undefined;
   readonly events: DiagnosticsEvent[] = [];
@@ -16,6 +18,14 @@ export class Capture {
    * that began by then may have lost steps to Clear.
    */
   clearedAtMs: number | null = null;
+  /** When the last evicted record ended, on the same clock. */
+  evictedAtMs: number | null = null;
+  /**
+   * The last sequence number that was cleared or evicted. The application
+   * numbers its records without gaps, so any other number that is not held was
+   * lost.
+   */
+  droppedThrough = 0;
   private bytes = 0;
   readonly sizes: number[] = [];
   setSnapshot(value: DiagnosticsSnapshot): void {
@@ -26,6 +36,7 @@ export class Capture {
     this.lost = add(this.lost, batch.lost);
     if (revision !== this.revision) {
       this.noteCleared(batch.events);
+      this.droppedThrough = batch.next;
       return;
     }
     for (const event of batch.events) {
@@ -35,7 +46,10 @@ export class Capture {
       this.bytes += size;
     }
     while (this.events.length > 4096 || this.bytes > 4 * 1024 * 1024) {
-      this.events.shift();
+      const evicted = this.events.shift()!;
+      // Only records from before the runtime carry no times.
+      if (evicted.atMs !== null) this.evictedAtMs = endOf(evicted);
+      this.droppedThrough = evicted.sequence;
       this.bytes -= this.sizes.shift()!;
       this.evicted = add(this.evicted, 1);
     }
@@ -48,19 +62,19 @@ export class Capture {
     this.bytes = 0;
     this.lost = 0;
     this.evicted = 0;
+    this.evictedAtMs = null;
+    this.droppedThrough = this.cursor;
   }
   reset(): void {
     this.clear();
     this.snapshot = undefined;
     this.cursor = 0;
+    this.droppedThrough = 0;
     this.clearedAtMs = null;
   }
   private noteCleared(events: readonly DiagnosticsEvent[]): void {
-    for (const { atMs, durationMs } of events)
-      if (atMs !== null)
-        this.clearedAtMs = Math.max(
-          this.clearedAtMs ?? 0,
-          atMs + (durationMs ?? 0),
-        );
+    for (const event of events)
+      if (event.atMs !== null)
+        this.clearedAtMs = Math.max(this.clearedAtMs ?? 0, endOf(event));
   }
 }
