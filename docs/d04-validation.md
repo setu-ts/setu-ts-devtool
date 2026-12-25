@@ -4,8 +4,9 @@ The candidate, how it was built and audited, every installed run, and the
 S01–S18 ledger. The plan is [plans/d04-release.md](../plans/d04-release.md);
 the independent review is [d04-security-review.md](d04-security-review.md).
 
-**Version 0.0.2: every row passes, independent review pending.** Candidate
-`501f5d8f` passes all 26 rows (2026-12-25 and 26). It is not released. The
+**Version 0.0.2: reviewed, not yet released.** Candidate `501f5d8f` passes all
+26 rows (2026-12-25 and 26), and the independent review of 2026-12-26 found it
+releasable for the stated scope. The
 released version is
 [`v0.0.1`](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.1),
 candidate `c5c7e276`; see [Publication](#publication).
@@ -28,8 +29,9 @@ the same. PR 24 changed the product in two places:
 
 - **Clear** (W1). A request that was still running at Clear reads "Unknown,
   cleared while running", not "Did not reach a handler". No installed row
-  presses Clear during a request: this rests on unit tests and a run against a
-  real Node application, outside an editor.
+  presses Clear during a request: this rests on unit tests, a run against a real
+  Node application, and the reviewer's probe in installed windows of both
+  products.
 - **Refused filter** (W3). A message the budget refuses is answered with a
   frame, and the panel asks again for its filter. The stress row now sends its
   burst right after a frame and requires the panel to recover without further
@@ -256,44 +258,45 @@ that the row's evidence now answers; the next review decides each disposition.
 
 | ID  | Prior evidence           | D04 command and result                                                                                                                                                                                                                                                           | Candidate  | Disposition            |
 | --- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------- |
-| S01 | D01, D02, D06 validation | Restricted (with trusted control), Workspace-Trust-off (activation at the editor's start; turned on without a restart, R1; then an extension-host restart, S1), virtual and web lanes pass on both products; regression (both refusals); remote, Windows, macOS unit-tested only | `501f5d8f` | passed, review pending |
-| S02 | D01, D06                 | Regression (discovery and preflight suites); generated Bun-lock and nested-workspace refusals                                                                                                                                                                                    | `501f5d8f` | passed, review pending |
-| S03 | D02, D06                 | Regression; trusted lanes on both products: after Select no port, supervisor or non-editor process (F8); the modal names every member                                                                                                                                            | `501f5d8f` | passed, review pending |
-| S04 | D02, D06, D04 pin move   | Regression (credential, sibling-blank and `.env` exercises on both runtimes); trusted lanes pair with fresh credentials on both products                                                                                                                                         | `501f5d8f` | passed, review pending |
-| S05 | D02, D06                 | Regression (executable, npm environment, recipe matching); trusted lanes on the PATH executables; nested-workspace refusal                                                                                                                                                       | `501f5d8f` | passed, review pending |
-| S06 | D02                      | Regression (occupied port, failed startup, fresh launch); installed occupied-port launch fails on both runtimes and products (F7)                                                                                                                                                | `501f5d8f` | passed, review pending |
-| S07 | D02, D03b                | Regression (transport and DTO suites)                                                                                                                                                                                                                                            | `501f5d8f` | passed, review pending |
-| S08 | D02, D03                 | Egress lanes on both products: every proxy connection attributed, none the product's (F3); the product's helper programs counted as the product (R4); `strace` role classification; webview CSP attempts                                                                         | `501f5d8f` | passed, review pending |
-| S09 | D02, D03b                | Regression (neutral errors, deadline, renewal without retry); installed occupied-port failure shows the neutral Setu-TS message (F7)                                                                                                                                             | `501f5d8f` | passed, review pending |
-| S10 | D02, D06                 | Trusted lanes: recorded application processes gone (F10); normal-cleanup record on both products; regression (resistant child, early root exit)                                                                                                                                  | `501f5d8f` | passed, review pending |
-| S11 | D03                      | Regression (generation races, trust turned off while Live); trusted lanes: Clear, Stop, close; restart proves activation before "nothing restored" (F4)                                                                                                                          | `501f5d8f` | passed, review pending |
-| S12 | D03                      | Webview suite; approved hostile labels shown as text with no effect (F6); CSP blocks fetch, image and socket; one fixed documentation URL                                                                                                                                        | `501f5d8f` | passed, review pending |
-| S13 | D03                      | Panel IPC suite; stress burst refused by the message budget and recovered                                                                                                                                                                                                        | `501f5d8f` | passed, review pending |
-| S14 | D03                      | Exact bound suites; stress lane within every bound                                                                                                                                                                                                                               | `501f5d8f` | passed, review pending |
-| S15 | D03                      | Trusted lanes: Clear empties the panel, Stop ends the capture, restart restores nothing after activation (F4); diagnostics, captures and session authority are never persisted (only the Workspace Trust record is kept in global state)                                         | `501f5d8f` | passed, review pending |
-| S16 | —                        | Crash lanes on both workspace fixtures, reopen after activation (F4); revalidated external cleanup with group guards (F10) on synthetic records                                                                                                                                  | `501f5d8f` | passed, review pending |
-| S17 | —                        | Audit, reproducibility (fixtures resolved as of the release), published provenance, installed runs on Code - OSS and Cursor with identity checks (F1, F2)                                                                                                                        | `501f5d8f` | passed, review pending |
-| S18 | D03                      | Regression (loss and partial projection); every stress indicator shown except collector drops (F5)                                                                                                                                                                               | `501f5d8f` | passed, review pending |
+| S01 | D01, D02, D06 validation | Restricted (with trusted control), Workspace-Trust-off (activation at the editor's start; turned on without a restart, R1; then an extension-host restart, S1), virtual and web lanes pass on both products; regression (both refusals); remote, Windows, macOS unit-tested only | `501f5d8f` | reviewed at `501f5d8f` |
+| S02 | D01, D06                 | Regression (discovery and preflight suites); generated Bun-lock and nested-workspace refusals                                                                                                                                                                                    | `501f5d8f` | reviewed at `501f5d8f` |
+| S03 | D02, D06                 | Regression; trusted lanes on both products: after Select no port, supervisor or non-editor process (F8); the modal names every member                                                                                                                                            | `501f5d8f` | reviewed at `501f5d8f` |
+| S04 | D02, D06, D04 pin move   | Regression (credential, sibling-blank and `.env` exercises on both runtimes); trusted lanes pair with fresh credentials on both products                                                                                                                                         | `501f5d8f` | reviewed at `501f5d8f` |
+| S05 | D02, D06                 | Regression (executable, npm environment, recipe matching); trusted lanes on the PATH executables; nested-workspace refusal                                                                                                                                                       | `501f5d8f` | reviewed at `501f5d8f` |
+| S06 | D02                      | Regression (occupied port, failed startup, fresh launch); installed occupied-port launch fails on both runtimes and products (F7)                                                                                                                                                | `501f5d8f` | reviewed at `501f5d8f` |
+| S07 | D02, D03b                | Regression (transport and DTO suites)                                                                                                                                                                                                                                            | `501f5d8f` | reviewed at `501f5d8f` |
+| S08 | D02, D03                 | Egress lanes on both products: every proxy connection attributed, none the product's (F3); the product's helper programs counted as the product (R4); `strace` role classification; webview CSP attempts                                                                         | `501f5d8f` | reviewed at `501f5d8f` |
+| S09 | D02, D03b                | Regression (neutral errors, deadline, renewal without retry); installed occupied-port failure shows the neutral Setu-TS message (F7)                                                                                                                                             | `501f5d8f` | reviewed at `501f5d8f` |
+| S10 | D02, D06                 | Trusted lanes: recorded application processes gone (F10); normal-cleanup record on both products; regression (resistant child, early root exit)                                                                                                                                  | `501f5d8f` | reviewed at `501f5d8f` |
+| S11 | D03                      | Regression (generation races, trust turned off while Live); trusted lanes: Clear, Stop, close; restart proves activation before "nothing restored" (F4)                                                                                                                          | `501f5d8f` | reviewed at `501f5d8f` |
+| S12 | D03                      | Webview suite; approved hostile labels shown as text with no effect (F6); CSP blocks fetch, image and socket; one fixed documentation URL                                                                                                                                        | `501f5d8f` | reviewed at `501f5d8f` |
+| S13 | D03                      | Panel IPC suite; stress burst refused by the message budget and recovered                                                                                                                                                                                                        | `501f5d8f` | reviewed at `501f5d8f` |
+| S14 | D03                      | Exact bound suites; stress lane within every bound                                                                                                                                                                                                                               | `501f5d8f` | reviewed at `501f5d8f` |
+| S15 | D03                      | Trusted lanes: Clear empties the panel, Stop ends the capture, restart restores nothing after activation (F4); diagnostics, captures and session authority are never persisted (only the Workspace Trust record is kept in global state)                                         | `501f5d8f` | reviewed at `501f5d8f` |
+| S16 | —                        | Crash lanes on both workspace fixtures, reopen after activation (F4); revalidated external cleanup with group guards (F10) on synthetic records                                                                                                                                  | `501f5d8f` | reviewed at `501f5d8f` |
+| S17 | —                        | Audit, reproducibility (fixtures resolved as of the release), published provenance, installed runs on Code - OSS and Cursor with identity checks (F1, F2)                                                                                                                        | `501f5d8f` | reviewed at `501f5d8f` |
+| S18 | D03                      | Regression (loss and partial projection); every stress indicator shown except collector drops (F5)                                                                                                                                                                               | `501f5d8f` | reviewed at `501f5d8f` |
 
 ## Release decision
 
-**`501f5d8f` is not yet approved.** Its rows pass; the renewed independent
-review and the maintainer's approval come next.
+**Releasable for the stated scope.** The renewed independent review of
+2026-12-26 found nothing that blocks `501f5d8f`: the code for trust, launch,
+credentials, transport, process ownership and message validation is unchanged
+since `v0.0.1`, the candidate rebuilds byte for byte, and 24 of the 26 rows
+passed again in the reviewer's hands. It confirmed W1 and W3 fixed in installed
+windows of both products. It is not published; that needs the maintainer's
+approval. Still open:
 
-The review of 2026-12-25 found its predecessor `c5c7e276` releasable for the
-stated scope, with no way past Workspace Trust, the launch checks, credential
-handling, the webview's CSP or its data bounds. Of its findings, W1 and W3 are
-fixed in this candidate, and the missing-Refresh half of W6 in `1a460f5`. Still
-open:
-
+- **X1 (low, product).** When a handler throws and Clear drops its record, the
+  detail pane marks the middleware that passed the error on as the failed step.
+- **X2 (low, product).** A panel shown again while nothing changes, such as
+  after Stop, stays empty under "Sample data, not a live application" until the
+  next change.
 - **W4 (low, harness).** The checks that a reopened panel restores nothing can
   read it before it draws. The trusted records show that they did not; for the
   stress row it cannot be told.
-- **Informational or earlier:** W2, W5, the rest of W6, U1–U6, V1, V2, V4 and
-  V5. V3 no longer applies.
-- **Not found by a review:** a Clear, Stop or selection refused by the message
-  budget is not repeated; the user presses it again
-  ([architecture](architecture.md)).
+- **Informational or earlier:** X3–X7, W2, W5, the rest of W6, U1–U6, V1, V2,
+  V4 and V5. V3 no longer applies.
 
 ## Publication
 

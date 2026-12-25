@@ -333,8 +333,8 @@ register a generic command executor or file-reader bridge.
 The host drops a message over the budget unread, and answers the drop with a
 frame at the ordinary rate. Every frame names the filter it applied. When that
 is not the filter last asked for, the panel asks again, once per frame, so the
-list cannot stay filtered under an empty box. A dropped Clear, Stop or
-selection is not repeated.
+list cannot stay filtered under an empty box. A dropped Clear, Stop, selection
+or page change is not repeated.
 
 Host frames contain connection/app state, paged display records, capture-quality
 counts and fixed errors. Exclude session ID/key, absolute paths, environment,
