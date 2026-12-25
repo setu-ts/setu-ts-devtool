@@ -307,11 +307,11 @@ loss. Requests are joined to their steps from the retained records on each
 projection, one level deep, so there is no index to prune and no cycle to
 follow. Steps whose request has not arrived are counted as unfinished. A request
 without a handler step reads as "did not reach a handler" only when nothing was
-lost, and as unknown otherwise. Clear is not counted as a loss, so a request
-still running when it is pressed can read that way although its handler ran
-(review W1, open). The framework reports every step as a direct
-child of its request; nesting is read from the inclusive intervals and is a
-display aid, not a reported fact. Durations stay inclusive, nullable timings
+lost, and as unknown otherwise. Clear is not counted as a loss, but the capture
+keeps the time at which the last cleared record ended: a request that began by
+then reads as unknown, cleared while running. The framework reports every step
+as a direct child of its request; nesting is read from the inclusive intervals
+and is a display aid, not a reported fact. Durations stay inclusive, nullable timings
 stay unknown, and streaming response production is not full stream time.
 
 ## Presentation protocol

@@ -11,6 +11,11 @@ export class Capture {
   revision = 0;
   lost = 0;
   evicted = 0;
+  /**
+   * When the last cleared record ended, on the application's clock. A request
+   * that began by then may have lost steps to Clear.
+   */
+  clearedAtMs: number | null = null;
   private bytes = 0;
   readonly sizes: number[] = [];
   setSnapshot(value: DiagnosticsSnapshot): void {
@@ -19,7 +24,10 @@ export class Capture {
   append(batch: DiagnosticsBatch, revision: number): void {
     this.cursor = batch.next;
     this.lost = add(this.lost, batch.lost);
-    if (revision !== this.revision) return;
+    if (revision !== this.revision) {
+      this.noteCleared(batch.events);
+      return;
+    }
     for (const event of batch.events) {
       const size = Buffer.byteLength(JSON.stringify(event));
       this.events.push(event);
@@ -34,6 +42,7 @@ export class Capture {
   }
   clear(): void {
     this.revision++;
+    this.noteCleared(this.events);
     this.events.length = 0;
     this.sizes.length = 0;
     this.bytes = 0;
@@ -44,5 +53,14 @@ export class Capture {
     this.clear();
     this.snapshot = undefined;
     this.cursor = 0;
+    this.clearedAtMs = null;
+  }
+  private noteCleared(events: readonly DiagnosticsEvent[]): void {
+    for (const { atMs, durationMs } of events)
+      if (atMs !== null)
+        this.clearedAtMs = Math.max(
+          this.clearedAtMs ?? 0,
+          atMs + (durationMs ?? 0),
+        );
   }
 }

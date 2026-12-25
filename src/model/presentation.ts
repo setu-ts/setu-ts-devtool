@@ -37,8 +37,11 @@ export interface DisplayRequest {
   readonly method: string | null;
   readonly route: string | null;
   readonly routeId: string | null;
-  /** Only a handler step names the route; "unknown" when records were lost. */
-  readonly reached: "handler" | "none" | "unknown";
+  /**
+   * Only a handler step names the route. Without one it is "unknown" when
+   * records were lost, and "cleared" when Clear may have dropped the step.
+   */
+  readonly reached: "handler" | "none" | "unknown" | "cleared";
   readonly status: number | null;
   readonly outcome: string;
   readonly failed: boolean;
@@ -193,17 +196,25 @@ function displayRequest(
   steps: readonly DiagnosticsEvent[],
   nodes: ReadonlyMap<string, SnapshotNode>,
   incomplete: boolean,
+  clearedAtMs: number | null,
 ): DisplayRequest {
   const handler = steps.find((step) => step.kind === "handler");
   const route = handler?.nodeId == null ? undefined : nodes.get(handler.nodeId);
   const status = event.statusCode ?? null;
+  const cleared = clearedAtMs !== null && (event.atMs ?? 0) <= clearedAtMs;
   return Object.freeze({
     id: `e${event.sequence}`,
     operationId: event.operationId,
     method: route?.method ?? null,
     route: clip(route?.label),
     routeId: handler?.nodeId ?? null,
-    reached: handler ? "handler" : incomplete ? "unknown" : "none",
+    reached: handler
+      ? "handler"
+      : incomplete
+        ? "unknown"
+        : cleared
+          ? "cleared"
+          : "none",
     status,
     outcome: event.outcome,
     failed: event.outcome === "error" || (status !== null && status >= 500),
@@ -322,6 +333,7 @@ export function presentation(
         stepsOf.get(event.operationId) ?? [],
         nodes,
         incomplete,
+        capture.clearedAtMs,
       ),
     )
     .reverse();

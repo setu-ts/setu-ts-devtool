@@ -254,6 +254,8 @@ finding blocks. Still open:
 
 - **W1 (low, product).** After Clear, a request whose handler had already
   finished can read "Did not reach a handler".
+  Fixed after `v0.0.1`, for the next version: it reads "Unknown, cleared while
+  running".
 - **W4 (low, harness).** The checks that a reopened panel restores nothing can
   read it before it draws. The trusted records show that they did not; for the
   stress row it cannot be told.

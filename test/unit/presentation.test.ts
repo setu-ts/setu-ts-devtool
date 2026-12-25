@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Capture } from "../../src/model/capture";
+import { requestRoute } from "../../src/model/names";
 import { presentation } from "../../src/model/presentation";
 import type { DisplayDetail } from "../../src/model/presentation";
 import { Application, NODES } from "../fixtures/application";
@@ -64,6 +65,54 @@ test("requests are listed newest first with the route their handler names", () =
   assert.equal(model.totals.routes, 3);
   assert.equal(model.totals.unnamedRoutes, 1);
   assert.equal(model.totals.unnamedComponents, 0);
+});
+
+test("a request running at Clear does not claim to have missed its handler", () => {
+  const reached = (app: Application) =>
+    presentation(app.capture).requests.map((r) => [
+      r.operationId,
+      requestRoute(r),
+    ]);
+  const handler = (operationId: string) => ({
+    parentOperationId: operationId,
+    kind: "handler" as const,
+    stage: "handler" as const,
+    nodeId: "r1",
+    atMs: 1010,
+    durationMs: 10,
+  });
+  const cleared = "Unknown, cleared while running";
+  // The handler ended at 1020 and was cleared; its request ends later.
+  const app = new Application().event(handler("op1"));
+  app.capture.clear();
+  app.event({ operationId: "op1", atMs: 1000, durationMs: 50 });
+  // A second Clear with nothing new keeps the first one's time.
+  assert.deepEqual(reached(app), [["op1", cleared]]);
+  const twice = new Application().event(handler("op1"));
+  twice.capture.clear();
+  twice.capture.clear();
+  twice.event({ operationId: "op1", atMs: 1000, durationMs: 50 });
+  assert.deepEqual(reached(twice), [["op1", cleared]]);
+  // Requests that began after the last cleared record lost nothing.
+  app.request("op2", null, 404, 1, 1021).request("op3", "r1", 200, 1, 1022);
+  assert.deepEqual(reached(app), [
+    ["op3", "/orders"],
+    ["op2", "Did not reach a handler"],
+    ["op1", cleared],
+  ]);
+  // Clear resets the loss counters, and a loss before it still counts.
+  const lossy = new Application().event({ atMs: 1025, durationMs: 1 }, 3);
+  lossy.capture.clear();
+  lossy.event({ operationId: "op1", atMs: 1000, durationMs: 50 });
+  assert.equal(presentation(lossy.capture).quality.frameworkLost, 0);
+  assert.deepEqual(reached(lossy), [["op1", cleared]]);
+  // The handler step itself is proof, whatever was cleared before it.
+  const proof = new Application().event({ atMs: 1005, durationMs: 1 });
+  proof.capture.clear();
+  proof
+    .event(handler("op1"))
+    .event({ operationId: "op1", atMs: 1000, durationMs: 50 });
+  assert.deepEqual(reached(proof), [["op1", "/orders"]]);
 });
 
 test("a request whose steps were lost does not claim to have missed its handler", () => {
