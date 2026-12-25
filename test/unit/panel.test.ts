@@ -188,8 +188,10 @@ test("a page that starts over gets the current frame although nothing changed", 
   assert.equal((await frame(index)).frame, first.frame + 1);
   // A page moved to another group starts over without being hidden, and never
   // acknowledges the frame its predecessor was sent.
-  ready();
-  assert.equal((await frame(index, 550)).frame, first.frame + 2);
+  // Repeated, that still draws no faster than the ordinary rate.
+  for (let i = 0; i < 5; i++) ready();
+  assert.equal((await frame(index, 50)).frame, first.frame + 1);
+  assert.equal((await frame(index, 500)).frame, first.frame + 2);
   panel.dispose();
 });
 

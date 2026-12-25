@@ -3,7 +3,8 @@
 Status: released on 2026-12-25 as the GitHub pre-release
 [`v0.0.1`](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.1).
 Version 0.0.2 repeats steps 5 and 6 with the fixes for W1, W3 and X1–X3:
-candidate `848acb7a` passes every row, and its independent review is pending. Where this plan
+candidate `848acb7a` passes every row, and its independent review found nothing
+blocking. Where this plan
 names a `0.0.1` file, read the version in `package.json`.
 Rebased 2026-11-05 onto framework `0.12.0` and the merged
 D06 (Node applications); it was first written 2026-09-28 against `0.7.0` on JSR
