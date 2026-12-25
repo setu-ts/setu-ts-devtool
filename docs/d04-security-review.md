@@ -1703,11 +1703,12 @@ The rerun records are in `.tmp/release/d04/evidence-501f5d8f-reviewer/`. Its two
 
 Not part of the review. The reviewer's text above is unchanged.
 
-- **X1, X2, confirmed in the code, open.** Both are in the released `v0.0.1`
-  as well. The fixes change the packaged product, so they need a new
-  candidate; whether to hold `0.0.2` for them is the maintainer's decision.
-- **X3, X4, X6, X7, open.** Follow-ups: X3 and X4 are in the product, X6 in
-  the tests and X7 in the harness.
+- **X1, X2, fixed in `9467da7`.** Both are in the released `v0.0.1` as well.
+  The maintainer held `0.0.2` for them, so candidate `848acb7a` replaces
+  `501f5d8f` and needs a renewed review.
+- **X3, fixed in the same commit**, as it is the same frame handling. **X6:**
+  the five surviving variants now each fail a test.
+- **X4, X7, open.** Follow-ups: X4 is in the product, X7 in the harness.
 - **X5.** `docs/architecture.md` now names page changes too. The behaviour is
   unchanged.
 - **Evidence of record.** The validation record describes the author's runs,

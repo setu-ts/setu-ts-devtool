@@ -4,10 +4,10 @@ The candidate, how it was built and audited, every installed run, and the
 S01–S18 ledger. The plan is [plans/d04-release.md](../plans/d04-release.md);
 the independent review is [d04-security-review.md](d04-security-review.md).
 
-**Version 0.0.2: reviewed, not yet released.** Candidate `501f5d8f` passes all
-26 rows (2026-12-25 and 26), and the independent review of 2026-12-26 found it
-releasable for the stated scope. The
-released version is
+**Version 0.0.2: awaiting its independent review, not yet released.** Candidate
+`848acb7a` passes all 26 rows (2026-12-26). It replaces `501f5d8f`, which was
+reviewed as releasable, to fix two faults that review found. The released
+version is
 [`v0.0.1`](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.1),
 candidate `c5c7e276`; see [Publication](#publication).
 
@@ -16,8 +16,8 @@ candidate `c5c7e276`; see [Publication](#publication).
 | Item                   | Value                                                                                                                                                     |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Archive                | `setu-ts-devtool-0.0.2.vsix`                                                                                                                              |
-| SHA-256                | `501f5d8fa2f1498549ee5374426323d18695ddbbf2c1b87e7cd2f69e826f85cd`                                                                                        |
-| Built from             | `ca3bdb2` on `feat/d04-v0-0-2` (package, reproducibility and every installed run except Restricted Mode, at `2c9b42b`)                                    |
+| SHA-256                | `848acb7adb722b0549b01a66d624a615b097216a8c4f8419fb7223d00233ded8`                                                                                        |
+| Built from             | `9467da7` on `feat/d04-v0-0-2` (package, reproducibility and every installed run)                                                                         |
 | Release set            | `@setu-ts/{common,diagnostics-plugin,kernel,runtime,testing,secrets-plugin,cli}@0.14.1`, resolved before 2026-12-24T07:18:23.071Z, digest `7b191376fbd6…` |
 | Framework commit       | `42057574883ae335caa0d75ca0a4c43b411a4495` (`v0.14.1`)                                                                                                    |
 | Tools                  | Node 24.22.1, npm 11.19.1, `tsx` 4.23.16, Deno 2.9.6                                                                                                      |
@@ -25,20 +25,50 @@ candidate `c5c7e276`; see [Publication](#publication).
 
 The candidate replaces `c5c7e276`, released as `v0.0.1`. It adds PR 24 and the
 version number; the release set, the tools and the list of packaged files are
-the same. PR 24 changed the product in two places:
+the same. PR 24 changed the product in two places, the first two below;
+`9467da7` in the other two:
 
 - **Clear** (W1). A request that was still running at Clear reads "Unknown,
-  cleared while running", not "Did not reach a handler". No installed row
-  presses Clear during a request: this rests on unit tests, a run against a real
-  Node application, and the reviewer's probe in installed windows of both
-  products.
+  cleared while running", not "Did not reach a handler".
 - **Refused filter** (W3). A message the budget refuses is answered with a
   frame, and the panel asks again for its filter. The stress row now sends its
   burst right after a frame and requires the panel to recover without further
   input. In Code - OSS the panel showed the old filter, then the last one
   asked for.
+- **Failed step after Clear** (X1). A middleware reads "possible cause", not
+  "failed", while a failed step inside it may be missing. Every request that
+  began before Clear says that cleared steps are not shown.
+- **Panel shown again** (X2, X3). It always gets a frame, the sample notice
+  starts hidden, and hiding the panel before it acknowledged a frame no longer
+  closes it.
 
-**First run, 2026-12-25: 25 pass, 1 fail.** _Restricted Mode, Cursor_ failed
+No installed row presses Clear during a request or hides the panel. Those rest
+on unit tests and on the reviewer's probe of `501f5d8f`, rerun by the author on
+`848acb7a` in installed windows of both products (`.tmp/run-848acb7a`). Where
+the old candidate showed "Middleware m1, failed" and an empty panel after Stop,
+the new one shows "Middleware m1, possible cause" and "No application is
+connected". Two observations from that rerun:
+
+- The narrow detail pane cuts the end of a long step name, and with it words
+  such as "failed" or "possible cause". The bar's colour and the tooltip remain.
+- Right after the Cursor window closed, the probe listed one process whose
+  working directory was the fixture. The probe looks once, without waiting, and
+  does not name what it finds; the process was gone when looked for afterwards,
+  so it is not identified. The ports were closed. The trusted rows wait for such
+  processes to end, name any that stay and fail on them; they pass.
+
+**The run, 2026-12-26: 26 pass, 0 fail.** The two refusal records are generated
+from the release set and do not depend on the candidate. The run was stopped
+after 17 rows, at the maintainer's request, and resumed: the Code - OSS and web
+rows are from the first part, all Cursor rows from the second.
+
+### Earlier candidates
+
+`501f5d8f`, built from `ca3bdb2`, passed all 26 rows and its independent review
+found nothing blocking. It was never published: the maintainer chose to fix X1
+and X2 first. Its records are kept in `.tmp/release/d04/evidence-501f5d8f`.
+
+Its first run, 2026-12-25, had 25 passes and 1 failure. _Restricted Mode, Cursor_ failed
 with a 30-second wait on the command palette. The screenshot shows Cursor's own
 "Do you trust the authors of the files in this folder?" prompt, raised for its
 agent's terminal. It closed the palette after the driver had opened it and
@@ -49,9 +79,7 @@ changes the driver and its tests, nothing packaged. Both products' rows were
 rerun with it and pass; Cursor raised the prompt again, and it was declined. The
 first run's records are kept in `.tmp/release/d04/evidence-501f5d8f-run1`.
 
-### Earlier candidates
-
-Records and archives named here were moved with the `v0.0.1` evidence, out of
+Records and archives named below were moved with the `v0.0.1` evidence, out of
 the worktree that held them.
 
 `c5c7e276` replaced `703eeeb9` and was built from the merge of PR 21, which
@@ -148,18 +176,18 @@ the release digest is `95ebde12`.
   module-resolution references (none); manifests checked; notices name both
   bundled packages. The bundle and README link the protocol at `42057574`.
 - **Reproducibility** (`npm run test:reproducible-vsix`): two `git archive`
-  extractions of `ca3bdb2` (148 files each, checked against the clean tree's
+  extractions of `9467da7` (148 files each, checked against the clean tree's
   manifest) each installed, prepared both framework sets, built and packaged
   under `TZ=UTC`, `LC_ALL=C` and `SOURCE_DATE_EPOCH`; both produced the
   candidate, identical in all nine entries.
 - **Locks.** The root lock (353 packages) and the CLI lock (42) resolve every
   package from `registry.npmjs.org` with integrity.
-- **Coverage.** `npm run test:coverage` (156 tests, at `ca3bdb2`) and `npm run test:release-unit` (197 tests, at `2c9b42b` with this record) keep every source and release-script file at
+- **Coverage.** `npm run test:coverage` (161 tests, at `9467da7`) and `npm run test:release-unit` (197 tests, at `9467da7` with this record) keep every source and release-script file at
   or above 90% branch, function and line coverage.
 
 ## Installed runs
 
-Linux 7.4.0 x64, 2026-12-25 and 26 (the records are in UTC, all on 2026-12-25). Each run installs the candidate with the editor's
+Linux 7.4.0 x64, 2026-12-26 (the records are in UTC, on 2026-12-25). Each run installs the candidate with the editor's
 own CLI into a fresh, isolated profile, checks the installed files against the
 archive, checks that the running editor identifies as the product named, and
 drives the real window over loopback CDP. Evidence:
@@ -256,47 +284,42 @@ run against the candidate on both products. "Regression" is
 milestone validation record. "F" names the finding of the `2a4d9b6f` review
 that the row's evidence now answers; the next review decides each disposition.
 
-| ID  | Prior evidence           | D04 command and result                                                                                                                                                                                                                                                           | Candidate  | Disposition            |
-| --- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------- |
-| S01 | D01, D02, D06 validation | Restricted (with trusted control), Workspace-Trust-off (activation at the editor's start; turned on without a restart, R1; then an extension-host restart, S1), virtual and web lanes pass on both products; regression (both refusals); remote, Windows, macOS unit-tested only | `501f5d8f` | reviewed at `501f5d8f` |
-| S02 | D01, D06                 | Regression (discovery and preflight suites); generated Bun-lock and nested-workspace refusals                                                                                                                                                                                    | `501f5d8f` | reviewed at `501f5d8f` |
-| S03 | D02, D06                 | Regression; trusted lanes on both products: after Select no port, supervisor or non-editor process (F8); the modal names every member                                                                                                                                            | `501f5d8f` | reviewed at `501f5d8f` |
-| S04 | D02, D06, D04 pin move   | Regression (credential, sibling-blank and `.env` exercises on both runtimes); trusted lanes pair with fresh credentials on both products                                                                                                                                         | `501f5d8f` | reviewed at `501f5d8f` |
-| S05 | D02, D06                 | Regression (executable, npm environment, recipe matching); trusted lanes on the PATH executables; nested-workspace refusal                                                                                                                                                       | `501f5d8f` | reviewed at `501f5d8f` |
-| S06 | D02                      | Regression (occupied port, failed startup, fresh launch); installed occupied-port launch fails on both runtimes and products (F7)                                                                                                                                                | `501f5d8f` | reviewed at `501f5d8f` |
-| S07 | D02, D03b                | Regression (transport and DTO suites)                                                                                                                                                                                                                                            | `501f5d8f` | reviewed at `501f5d8f` |
-| S08 | D02, D03                 | Egress lanes on both products: every proxy connection attributed, none the product's (F3); the product's helper programs counted as the product (R4); `strace` role classification; webview CSP attempts                                                                         | `501f5d8f` | reviewed at `501f5d8f` |
-| S09 | D02, D03b                | Regression (neutral errors, deadline, renewal without retry); installed occupied-port failure shows the neutral Setu-TS message (F7)                                                                                                                                             | `501f5d8f` | reviewed at `501f5d8f` |
-| S10 | D02, D06                 | Trusted lanes: recorded application processes gone (F10); normal-cleanup record on both products; regression (resistant child, early root exit)                                                                                                                                  | `501f5d8f` | reviewed at `501f5d8f` |
-| S11 | D03                      | Regression (generation races, trust turned off while Live); trusted lanes: Clear, Stop, close; restart proves activation before "nothing restored" (F4)                                                                                                                          | `501f5d8f` | reviewed at `501f5d8f` |
-| S12 | D03                      | Webview suite; approved hostile labels shown as text with no effect (F6); CSP blocks fetch, image and socket; one fixed documentation URL                                                                                                                                        | `501f5d8f` | reviewed at `501f5d8f` |
-| S13 | D03                      | Panel IPC suite; stress burst refused by the message budget and recovered                                                                                                                                                                                                        | `501f5d8f` | reviewed at `501f5d8f` |
-| S14 | D03                      | Exact bound suites; stress lane within every bound                                                                                                                                                                                                                               | `501f5d8f` | reviewed at `501f5d8f` |
-| S15 | D03                      | Trusted lanes: Clear empties the panel, Stop ends the capture, restart restores nothing after activation (F4); diagnostics, captures and session authority are never persisted (only the Workspace Trust record is kept in global state)                                         | `501f5d8f` | reviewed at `501f5d8f` |
-| S16 | —                        | Crash lanes on both workspace fixtures, reopen after activation (F4); revalidated external cleanup with group guards (F10) on synthetic records                                                                                                                                  | `501f5d8f` | reviewed at `501f5d8f` |
-| S17 | —                        | Audit, reproducibility (fixtures resolved as of the release), published provenance, installed runs on Code - OSS and Cursor with identity checks (F1, F2)                                                                                                                        | `501f5d8f` | reviewed at `501f5d8f` |
-| S18 | D03                      | Regression (loss and partial projection); every stress indicator shown except collector drops (F5)                                                                                                                                                                               | `501f5d8f` | reviewed at `501f5d8f` |
+| ID  | Prior evidence           | D04 command and result                                                                                                                                                                                                                                                           | Candidate  | Disposition    |
+| --- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------- |
+| S01 | D01, D02, D06 validation | Restricted (with trusted control), Workspace-Trust-off (activation at the editor's start; turned on without a restart, R1; then an extension-host restart, S1), virtual and web lanes pass on both products; regression (both refusals); remote, Windows, macOS unit-tested only | `848acb7a` | review pending |
+| S02 | D01, D06                 | Regression (discovery and preflight suites); generated Bun-lock and nested-workspace refusals                                                                                                                                                                                    | `848acb7a` | review pending |
+| S03 | D02, D06                 | Regression; trusted lanes on both products: after Select no port, supervisor or non-editor process (F8); the modal names every member                                                                                                                                            | `848acb7a` | review pending |
+| S04 | D02, D06, D04 pin move   | Regression (credential, sibling-blank and `.env` exercises on both runtimes); trusted lanes pair with fresh credentials on both products                                                                                                                                         | `848acb7a` | review pending |
+| S05 | D02, D06                 | Regression (executable, npm environment, recipe matching); trusted lanes on the PATH executables; nested-workspace refusal                                                                                                                                                       | `848acb7a` | review pending |
+| S06 | D02                      | Regression (occupied port, failed startup, fresh launch); installed occupied-port launch fails on both runtimes and products (F7)                                                                                                                                                | `848acb7a` | review pending |
+| S07 | D02, D03b                | Regression (transport and DTO suites)                                                                                                                                                                                                                                            | `848acb7a` | review pending |
+| S08 | D02, D03                 | Egress lanes on both products: every proxy connection attributed, none the product's (F3); the product's helper programs counted as the product (R4); `strace` role classification; webview CSP attempts                                                                         | `848acb7a` | review pending |
+| S09 | D02, D03b                | Regression (neutral errors, deadline, renewal without retry); installed occupied-port failure shows the neutral Setu-TS message (F7)                                                                                                                                             | `848acb7a` | review pending |
+| S10 | D02, D06                 | Trusted lanes: recorded application processes gone (F10); normal-cleanup record on both products; regression (resistant child, early root exit)                                                                                                                                  | `848acb7a` | review pending |
+| S11 | D03                      | Regression (generation races, trust turned off while Live); trusted lanes: Clear, Stop, close; restart proves activation before "nothing restored" (F4)                                                                                                                          | `848acb7a` | review pending |
+| S12 | D03                      | Webview suite; approved hostile labels shown as text with no effect (F6); CSP blocks fetch, image and socket; one fixed documentation URL                                                                                                                                        | `848acb7a` | review pending |
+| S13 | D03                      | Panel IPC suite; stress burst refused by the message budget and recovered                                                                                                                                                                                                        | `848acb7a` | review pending |
+| S14 | D03                      | Exact bound suites; stress lane within every bound                                                                                                                                                                                                                               | `848acb7a` | review pending |
+| S15 | D03                      | Trusted lanes: Clear empties the panel, Stop ends the capture, restart restores nothing after activation (F4); diagnostics, captures and session authority are never persisted (only the Workspace Trust record is kept in global state)                                         | `848acb7a` | review pending |
+| S16 | —                        | Crash lanes on both workspace fixtures, reopen after activation (F4); revalidated external cleanup with group guards (F10) on synthetic records                                                                                                                                  | `848acb7a` | review pending |
+| S17 | —                        | Audit, reproducibility (fixtures resolved as of the release), published provenance, installed runs on Code - OSS and Cursor with identity checks (F1, F2)                                                                                                                        | `848acb7a` | review pending |
+| S18 | D03                      | Regression (loss and partial projection); every stress indicator shown except collector drops (F5)                                                                                                                                                                               | `848acb7a` | review pending |
 
 ## Release decision
 
-**Releasable for the stated scope.** The renewed independent review of
+**Open: the renewed independent review of `848acb7a` is pending.** The review of
 2026-12-26 found nothing that blocks `501f5d8f`: the code for trust, launch,
-credentials, transport, process ownership and message validation is unchanged
-since `v0.0.1`, the candidate rebuilds byte for byte, and 24 of the 26 rows
-passed again in the reviewer's hands. It confirmed W1 and W3 fixed in installed
-windows of both products. It is not published; that needs the maintainer's
-approval. Still open:
+credentials, transport, process ownership and message validation was unchanged
+since `v0.0.1`. `848acb7a` differs from it in the display model, the panel's
+frame handling and the webview only. It is not published; that needs the review
+and the maintainer's approval. Still open:
 
-- **X1 (low, product).** When a handler throws and Clear drops its record, the
-  detail pane marks the middleware that passed the error on as the failed step.
-- **X2 (low, product).** A panel shown again while nothing changes, such as
-  after Stop, stays empty under "Sample data, not a live application" until the
-  next change.
 - **W4 (low, harness).** The checks that a reopened panel restores nothing can
   read it before it draws. The trusted records show that they did not; for the
   stress row it cannot be told.
-- **Informational or earlier:** X3–X7, W2, W5, the rest of W6, U1–U6, V1, V2,
-  V4 and V5. V3 no longer applies.
+- **Informational or earlier:** X4, X5, X7, W2, W5, the rest of W6, U1–U6, V1,
+  V2, V4 and V5. V3 no longer applies. X1, X2, X3 and the test gaps of X6 are
+  answered in `9467da7`, for the review to confirm.
 
 ## Publication
 
