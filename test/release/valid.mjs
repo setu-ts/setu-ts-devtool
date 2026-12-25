@@ -11,7 +11,7 @@ export const provenance = {
 export const manifest = {
   name: "setu-ts-devtool",
   publisher: "setu-ts",
-  version: "0.0.1",
+  version: "0.0.2",
   license: "MIT",
   repository: {
     type: "git",
@@ -34,7 +34,7 @@ export const manifest = {
 const vsixmanifest = `<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
   <Metadata>
-    <Identity Language="en-US" Id="setu-ts-devtool" Version="0.0.1" Publisher="setu-ts" />
+    <Identity Language="en-US" Id="setu-ts-devtool" Version="0.0.2" Publisher="setu-ts" />
     <GalleryFlags>Public Preview</GalleryFlags>
     <Properties>
       <Property Id="Microsoft.VisualStudio.Code.Engine" Value="^1.138.0" />

@@ -24,7 +24,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const ID = "setu-ts.setu-ts-devtool";
-export const VERSION = "0.0.1";
+export const VERSION = "0.0.2";
 export const PRODUCTS = {
   // Code - OSS keeps Workspace Trust in application-shared storage, outside
   // the profile (by default the user's real ~/.vscode-oss-shared): each run

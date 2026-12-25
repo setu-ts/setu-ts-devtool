@@ -19,7 +19,7 @@ test("the validation record names one candidate and carries all eighteen ledger 
     assert.match(text, row, `S${id} names the candidate`);
   }
   // When this machine holds the release records, they must agree.
-  const sum = await read(".tmp/release/d04/setu-ts-devtool-0.0.1.sha256").catch(
+  const sum = await read(".tmp/release/d04/setu-ts-devtool-0.0.2.sha256").catch(
     () => null,
   );
   if (sum !== null) assert.equal(sum.slice(0, 64), candidate);

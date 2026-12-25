@@ -97,7 +97,7 @@ export async function webLane(deps) {
   const folder = join(scratch, "folder");
   await extractExtension(
     deps.entries,
-    join(extensions, "setu-ts.setu-ts-devtool-0.0.1"),
+    join(extensions, "setu-ts.setu-ts-devtool-0.0.2"),
   );
   await rm(folder, { recursive: true, force: true });
   await cp(deps.source, folder, {

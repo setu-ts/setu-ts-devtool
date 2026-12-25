@@ -391,7 +391,7 @@ test("packaging checks cleanliness and provenance before building", () =>
     assert.equal(sha256(archive), hash);
     assert.deepEqual(archive, await writeCanonical(await readEntries(archive)));
     assert.deepEqual(await readdir(join(root, ".tmp/release/d04")), [
-      "setu-ts-devtool-0.0.1.vsix",
+      "setu-ts-devtool-0.0.2.vsix",
     ]);
   }));
 

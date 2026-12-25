@@ -6,7 +6,7 @@ each request with its status and duration, follow where its time went through
 middleware and handlers, and see how your plugins fit together. Diagnostic data stays on your machine, in memory. No account is
 needed, and the extension is free (MIT).
 
-**Version 0.0.1, free preview.** It supports the Setu-TS 0.14.1 release set:
+**Version 0.0.2, free preview.** It supports the Setu-TS 0.14.1 release set:
 `@setu-ts/common`, `@setu-ts/diagnostics-plugin`, `@setu-ts/kernel`,
 `@setu-ts/runtime`, `@setu-ts/testing`, `@setu-ts/secrets-plugin` and
 `@setu-ts/cli`, all at 0.14.1. The
@@ -43,17 +43,17 @@ its last window closes: quit it before starting it again.
 
 ## Install
 
-Download `setu-ts-devtool-0.0.1.vsix` and `setu-ts-devtool-0.0.1.sha256` from
-the [v0.0.1 release](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.1)
+Download `setu-ts-devtool-0.0.2.vsix` and `setu-ts-devtool-0.0.2.sha256` from
+the [v0.0.2 release](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.2)
 into one folder, check the download, then install it:
 
 ```sh
-sha256sum -c setu-ts-devtool-0.0.1.sha256
-code-oss --install-extension setu-ts-devtool-0.0.1.vsix
+sha256sum -c setu-ts-devtool-0.0.2.sha256
+code-oss --install-extension setu-ts-devtool-0.0.2.vsix
 ```
 
-For Cursor, install with `cursor --install-extension setu-ts-devtool-0.0.1.vsix`.
-`sha256sum` must print `setu-ts-devtool-0.0.1.vsix: OK`; do not install a file
+For Cursor, install with `cursor --install-extension setu-ts-devtool-0.0.2.vsix`.
+`sha256sum` must print `setu-ts-devtool-0.0.2.vsix: OK`; do not install a file
 that fails the check.
 
 ## Prepare a project

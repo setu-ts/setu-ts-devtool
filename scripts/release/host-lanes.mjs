@@ -1017,7 +1017,7 @@ async function main() {
   const executable = process.env.SETU_TEST_EDITOR;
   if (!executable)
     throw new Error("Set SETU_TEST_EDITOR to the editor's executable");
-  const vsix = resolve(root, ".tmp/release/d04/setu-ts-devtool-0.0.1.vsix");
+  const vsix = resolve(root, ".tmp/release/d04/setu-ts-devtool-0.0.2.vsix");
   const candidateSha256 = createHash("sha256")
     .update(await readFile(vsix))
     .digest("hex");

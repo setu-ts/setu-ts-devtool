@@ -232,8 +232,8 @@ async function tree(files) {
 
 test("acceptance is releasable only when the package and every row pass", async () => {
   const base = {
-    "setu-ts-devtool-0.0.1.vsix": ARCHIVE,
-    "setu-ts-devtool-0.0.1.sha256": `${CANDIDATE}  setu-ts-devtool-0.0.1.vsix\n`,
+    "setu-ts-devtool-0.0.2.vsix": ARCHIVE,
+    "setu-ts-devtool-0.0.2.sha256": `${CANDIDATE}  setu-ts-devtool-0.0.2.vsix\n`,
     "framework-provenance.json": { releaseSha256: RELEASE },
     "package-audit.json": { result: "pass", sha256: CANDIDATE },
     "reproducibility.json": { identical: true, a: { sha256: CANDIDATE } },
@@ -291,7 +291,7 @@ test("acceptance is releasable only when the package and every row pass", async 
   // Review F2: the archive is hashed; a .sha256 naming it is not enough.
   const swapped = await tree({
     ...base,
-    "setu-ts-devtool-0.0.1.vsix": "other",
+    "setu-ts-devtool-0.0.2.vsix": "other",
   });
   try {
     const result = await acceptance(reader(swapped));
@@ -303,7 +303,7 @@ test("acceptance is releasable only when the package and every row pass", async 
     await rm(swapped, { recursive: true, force: true });
   }
   const broken = await tree({
-    "setu-ts-devtool-0.0.1.sha256": "garbage",
+    "setu-ts-devtool-0.0.2.sha256": "garbage",
     "package-audit.json": { result: "fail" },
     "evidence/hosts/code-oss/restricted.json": "{",
   });

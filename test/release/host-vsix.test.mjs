@@ -272,20 +272,20 @@ async function installedCopy(root) {
     [
       "extension/package.json",
       Buffer.from(
-        JSON.stringify({ name: "setu-ts-devtool", version: "0.0.1" }),
+        JSON.stringify({ name: "setu-ts-devtool", version: "0.0.2" }),
       ),
     ],
     ["extension/dist/extension.cjs", Buffer.from("module.exports={}")],
   ]);
   const vsix = join(root, "a.vsix");
   await writeFile(vsix, await writeCanonical(entries));
-  const dir = join(root, "ext/setu-ts.setu-ts-devtool-0.0.1");
+  const dir = join(root, "ext/setu-ts.setu-ts-devtool-0.0.2");
   await put(join(root, "ext"), { "extensions.json": "[]" });
   await put(dir, {
     ".vsixmanifest": "<PackageManifest/>",
     "package.json": JSON.stringify({
       name: "setu-ts-devtool",
-      version: "0.0.1",
+      version: "0.0.2",
       __metadata: { size: 1 },
     }),
     "dist/extension.cjs": "module.exports={}",
@@ -298,7 +298,7 @@ test("the installed copy must be the archive, apart from the editor's metadata",
     const { dir, list } = await installedCopy(root);
     assert.equal(
       list.packageJson,
-      JSON.stringify({ name: "setu-ts-devtool", version: "0.0.1" }),
+      JSON.stringify({ name: "setu-ts-devtool", version: "0.0.2" }),
     );
     assert.equal(await verifyInstalled(join(root, "ext"), list), dir);
     await writeFile(join(dir, "dist/extension.cjs"), "changed");
@@ -309,7 +309,7 @@ test("the installed copy must be the archive, apart from the editor's metadata",
     await writeFile(join(dir, "dist/extension.cjs"), "module.exports={}");
     await writeFile(
       join(dir, "package.json"),
-      JSON.stringify({ name: "other", version: "0.0.1" }),
+      JSON.stringify({ name: "other", version: "0.0.2" }),
     );
     await assert.rejects(
       verifyInstalled(join(root, "ext"), list),
@@ -317,7 +317,7 @@ test("the installed copy must be the archive, apart from the editor's metadata",
     );
     await writeFile(
       join(dir, "package.json"),
-      JSON.stringify({ name: "setu-ts-devtool", version: "0.0.1" }),
+      JSON.stringify({ name: "setu-ts-devtool", version: "0.0.2" }),
     );
     await writeFile(join(dir, "extra.js"), "");
     await assert.rejects(
