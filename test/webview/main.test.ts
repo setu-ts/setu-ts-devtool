@@ -91,6 +91,8 @@ const sample = () =>
     .request("op3", null, 404, 0.3)
     .request("op4", "r2", 500, 1240);
 
+// Until the host says so, nothing claims to be sample data.
+assert.equal(page.app.find(".sample")[0]?.hidden, true);
 // A panel shown again starts over and takes the filter its host kept.
 host.page = { filter: "kept" };
 host.send();
@@ -239,6 +241,68 @@ test("the pane does not deny steps that Clear dropped", () => {
   host.send();
   assert.match(only(".pane").textContent, /reported no steps/);
   assert.doesNotMatch(only(".pane").textContent, /Clear/);
+});
+
+test("after Clear the pane does not blame a middleware that may have passed an error on", () => {
+  const application = new Application().event({
+    parentOperationId: "op1",
+    kind: "handler",
+    stage: "handler",
+    nodeId: "r1",
+    outcome: "error",
+    atMs: 2,
+    durationMs: 3,
+  });
+  application.capture.clear();
+  application
+    .event({
+      parentOperationId: "op1",
+      kind: "middleware",
+      stage: "global",
+      nodeId: "m1",
+      outcome: "error",
+      atMs: 1,
+      durationMs: 8,
+    })
+    .event({ operationId: "op1", outcome: "error", atMs: 1, durationMs: 9 });
+  host.show(application.capture);
+  rows()[0]?.fire("click");
+  host.send();
+  assert.deepEqual(steps(only(".pane")), [
+    "Request",
+    "logging, possible cause",
+  ]);
+  assert.deepEqual(
+    only(".pane")
+      .find("i")
+      .map((fill) => fill.className),
+    ["request", "warn"],
+  );
+  assert.match(only(".pane").textContent, /ended before Clear/);
+});
+
+test("the pane says that steps may be missing although the handler is held", () => {
+  const application = new Application().event({
+    parentOperationId: "op1",
+    stage: "request-hook",
+    atMs: 1,
+    durationMs: 1,
+  });
+  application.capture.clear();
+  application
+    .event({
+      parentOperationId: "op1",
+      kind: "handler",
+      stage: "handler",
+      nodeId: "r1",
+      atMs: 3,
+      durationMs: 3,
+    })
+    .event({ operationId: "op1", atMs: 1, durationMs: 9 });
+  host.show(application.capture);
+  rows()[0]?.fire("click");
+  host.send();
+  assert.match(only(".pane").textContent, /GET \/orders.*ended before Clear/s);
 });
 
 test("rows keep their elements, so focus and position survive new frames", () => {
@@ -507,6 +571,8 @@ test("Stop clears every tab's filter, as the host does", () => {
   host.send();
   assert.equal(only("input").value, "");
   assert.equal(rows().length, 3);
+  // Nor does the panel ask for the old one again.
+  assert.deepEqual(page.messages, []);
   open("requests");
   assert.equal(only("input").value, "");
   assert.equal(rows().length, 4);
@@ -560,6 +626,16 @@ test("long lists are paged and each tab starts at its first page", () => {
   app.button("Next").fire("click");
   host.send();
   assert.equal(only(".view").find(".node").length, 1);
+  // A page asked for with a filter the host never got is asked for with it.
+  open("requests");
+  type("reach");
+  app.button("Next").fire("click");
+  page.messages.length = 0;
+  host.send();
+  assert.deepEqual(
+    page.messages.map((m) => [m.kind, m.text, m.eventPage]),
+    [["filter", "reach", 1]],
+  );
 });
 
 test("tabs move with the arrow keys", () => {

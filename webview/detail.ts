@@ -54,7 +54,7 @@ export function statusTone(status: number | null, failed: boolean): string {
 
 function tone(step: DisplayStep): string {
   if (step.result === "raised") return "bad";
-  if (step.result === "stopped") return "warn";
+  if (step.result === "stopped" || step.result === "unsure") return "warn";
   return step.stage === "global" || step.stage === "route"
     ? "middleware"
     : "handler";
@@ -110,7 +110,7 @@ export function detail(
             : "No steps are held for this request.",
       ),
     ];
-    if (request.reached === "cleared")
+    if (value.cleared)
       result.push(
         el(
           "p",

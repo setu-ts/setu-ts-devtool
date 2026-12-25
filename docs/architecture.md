@@ -311,7 +311,10 @@ lost, and as unknown otherwise. Clear is not counted as a loss, but the capture
 keeps the time at which the last cleared record ended: a request that began by
 then reads as unknown, cleared while running. The framework reports every step
 as a direct child of its request; nesting is read from the inclusive intervals
-and is a display aid, not a reported fact. Durations stay inclusive, nullable timings
+and is a display aid, not a reported fact. The innermost failed step reads as
+the one that failed. A middleware reads as a possible cause instead when a
+failed step inside it may be missing: when records were lost, or when it began
+by the last cleared record's end and no handler step is held. Durations stay inclusive, nullable timings
 stay unknown, and streaming response production is not full stream time.
 
 ## Presentation protocol
@@ -346,7 +349,10 @@ stalled view cannot keep presenting an old capture as current.
 Use a fixed HTML shell, bundled script/style assets, a restrictive CSP and text
 nodes for all labels. Keep the VS Code bridge private, disable command URIs,
 allow local resources only from packaged assets, and do not retain hidden
-webview contexts or persist webview state. These mechanisms are documented in
+webview contexts or persist webview state. A page shown again starts over: its
+ready message always gets a frame, even when nothing has changed, and a frame
+the hidden page had not acknowledged does not count against the panel. These
+mechanisms are documented in
 the [webview guide](https://code.visualstudio.com/api/extension-guides/webview);
 the exact message and resource budgets above are our design.
 

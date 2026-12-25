@@ -140,6 +140,8 @@ const routes = new Table<DisplayRoute>(
 
 // The page is built once; frames only change what they carry.
 const sample = el("p", "sample", "Sample data, not a live application");
+// Only a frame says so.
+sample.hidden = true;
 const dot = el("span", "dot");
 const state = el("span", "state-name");
 const status = el("span", "state");

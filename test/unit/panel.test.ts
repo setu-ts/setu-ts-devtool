@@ -163,6 +163,57 @@ test("panel replaces an outstanding frame when native capture state changes", as
   panel.dispose();
 });
 
+test("a page that starts over gets the current frame although nothing changed", async () => {
+  const value = session();
+  const panel = new InspectionPanel(context(), value.value);
+  const index = editor.panels.length - 1;
+  const fake = editor.panels[index]!;
+  const ready = () =>
+    fake.receive({ kind: "ready", version: 1, generation: "" });
+  ready();
+  const first = await frame(index);
+  fake.receive({
+    kind: "acknowledge",
+    version: 1,
+    generation: first.generation,
+    frame: first.frame,
+  });
+  // Hidden, the page is discarded; shown again, a new one reports in.
+  fake.visible = false;
+  panel.refresh();
+  fake.visible = true;
+  panel.refresh();
+  assert.equal((await frame(index, 550)).frame, first.frame);
+  ready();
+  assert.equal((await frame(index)).frame, first.frame + 1);
+  // A page moved to another group starts over without being hidden, and never
+  // acknowledges the frame its predecessor was sent.
+  ready();
+  assert.equal((await frame(index, 550)).frame, first.frame + 2);
+  panel.dispose();
+});
+
+test("hiding the panel before it acknowledges a frame does not close it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const value = session();
+  const panel = new InspectionPanel(context(), value.value);
+  const fake = editor.panels.at(-1)!;
+  fake.receive({ kind: "ready", version: 1, generation: "" });
+  t.mock.timers.tick(600);
+  assert.equal(fake.messages.length, 1);
+  fake.visible = false;
+  panel.refresh();
+  t.mock.timers.tick(10_000);
+  assert.equal(panel.closed, false);
+  // Shown again, the frame it missed is sent; unanswered, that one closes it.
+  fake.visible = true;
+  panel.refresh();
+  t.mock.timers.tick(0);
+  assert.equal(fake.messages.length, 2);
+  t.mock.timers.tick(5000);
+  assert.equal(panel.closed, true);
+});
+
 test("panel sends only dirty frames and exposes renderer readiness", async () => {
   const value = session();
   const panel = new InspectionPanel(context(), value.value, true);

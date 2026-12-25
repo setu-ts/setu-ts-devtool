@@ -49,8 +49,17 @@ export interface DisplayRequest {
   readonly durationMs: number | null;
 }
 
-/** "raised": the error came from here; "error": it only passed through. */
-export type StepResult = "ok" | "raised" | "error" | "stopped" | "skipped";
+/**
+ * "raised": the error came from here; "error": it only passed through;
+ * "unsure": one of the two, as a failed step inside it may be missing.
+ */
+export type StepResult =
+  | "ok"
+  | "raised"
+  | "error"
+  | "unsure"
+  | "stopped"
+  | "skipped";
 
 export interface DisplayStep {
   readonly stage: string;
@@ -96,6 +105,8 @@ export type DisplayDetail =
       readonly request: DisplayRequest;
       readonly steps: readonly DisplayStep[];
       readonly clippedSteps: number;
+      /** The request began before Clear, which may have dropped its steps. */
+      readonly cleared: boolean;
     }
   | { readonly kind: "route"; readonly route: DisplayRoute }
   | {
@@ -191,6 +202,10 @@ function displayNode(node: SnapshotNode): DisplayNode {
   });
 }
 
+/** Whether Clear may have dropped something that ran within this record. */
+const beganByClear = (event: DiagnosticsEvent, clearedAtMs: number | null) =>
+  clearedAtMs !== null && (event.atMs ?? 0) <= clearedAtMs;
+
 function displayRequest(
   event: DiagnosticsEvent,
   steps: readonly DiagnosticsEvent[],
@@ -201,7 +216,6 @@ function displayRequest(
   const handler = steps.find((step) => step.kind === "handler");
   const route = handler?.nodeId == null ? undefined : nodes.get(handler.nodeId);
   const status = event.statusCode ?? null;
-  const cleared = clearedAtMs !== null && (event.atMs ?? 0) <= clearedAtMs;
   return Object.freeze({
     id: `e${event.sequence}`,
     operationId: event.operationId,
@@ -212,7 +226,7 @@ function displayRequest(
       ? "handler"
       : incomplete
         ? "unknown"
-        : cleared
+        : beganByClear(event, clearedAtMs)
           ? "cleared"
           : "none",
     status,
@@ -233,6 +247,8 @@ function displaySteps(
   request: DiagnosticsEvent,
   events: readonly DiagnosticsEvent[],
   nodes: ReadonlyMap<string, SnapshotNode>,
+  incomplete: boolean,
+  clearedAtMs: number | null,
 ): readonly DisplayStep[] {
   const end = (event: DiagnosticsEvent) =>
     (event.atMs ?? 0) + (event.durationMs ?? 0);
@@ -267,11 +283,19 @@ function displaySteps(
     if (event.outcome === "error")
       for (let up = parents.get(event); up; up = parents.get(up))
         passed.add(up);
+  // Clear drops the steps that ended first, so none that ended after a held
+  // handler. Lost records can be any. Only a middleware has steps inside it.
+  const handled = events.some((event) => event.kind === "handler");
+  const unsure = (event: DiagnosticsEvent) =>
+    event.kind === "middleware" &&
+    (incomplete || (!handled && beganByClear(event, clearedAtMs)));
   const result = (event: DiagnosticsEvent): StepResult =>
     event.outcome === "error"
       ? passed.has(event)
         ? "error"
-        : "raised"
+        : unsure(event)
+          ? "unsure"
+          : "raised"
       : event.outcome === "short-circuit"
         ? "stopped"
         : event.outcome === "downstream-skipped"
@@ -435,12 +459,15 @@ export function presentation(
         root,
         stepsOf.get(value.operationId) ?? [],
         nodes,
+        incomplete,
+        capture.clearedAtMs,
       );
       return Object.freeze({
         kind: "request",
         request: value,
         steps: Object.freeze(steps.slice(0, MAX_STEPS)),
         clippedSteps: Math.max(0, steps.length - MAX_STEPS),
+        cleared: beganByClear(root, capture.clearedAtMs),
       });
     }
     const node = nodes.get(selected);
