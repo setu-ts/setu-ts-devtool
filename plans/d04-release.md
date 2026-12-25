@@ -802,9 +802,13 @@ a separate, explicitly authorized action.
    presentation: the lanes prove it safe and correct, not usable. The
    inspection panel, project list and launch prompt text are redesigned on
    `feat/d04-inspection-redesign`, which supersedes `703eeeb9`. The same
-   day the maintainer moved the pin to `v0.14.1` on that branch. Remaining: a
-   new candidate, every row, the renewed review (the display boundary and
-   the launch checks changed), then the release.
+   day the maintainer moved the pin to `v0.14.1` on that branch. It merged as PR 21.
+   Candidate `c5c7e276`, built from `main` at `0c9fcd4`, passes every row
+   (stress from `0b6a0ff` and Restricted Mode from `1a460f5`, which correct the harness).
+   The
+   renewed independent re-review of 2026-12-25 passed it with no blocking
+   defect (W1 and W4 low; W2, W3, W5 and W6 informational; all open).
+   Remaining: the release.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive

@@ -935,14 +935,18 @@ test("the trusted control must activate the product and trip the file gate", () 
   scratch(async (root) => {
     const deps = (activated, violations) => ({
       scratch: (name) => `/s/${name}`,
-      driveControl: "drive",
+      driveControl: async (session, count) => {
+        const driven = { bracket: [0, 1], extensionHost: { tids: [4, 5] } };
+        assert.equal(session, "session");
+        assert.equal(await count(driven), violations);
+        return driven;
+      },
       controlRun: async (options) => {
-        assert.equal(options.drive, "drive");
         assert.equal(options.scratch, "/s/restricted-control");
         await writeFile(join(root, "control.trace"), "trace");
         return {
           dirs: { user: "/u" },
-          driven: { bracket: [0, 1], extensionHost: { tids: [4, 5] } },
+          driven: await options.drive("session"),
         };
       },
       productActivated: async (user) => user === "/u" && activated,

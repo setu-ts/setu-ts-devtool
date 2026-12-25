@@ -1279,3 +1279,217 @@ The rerun records are in `.tmp/release/d04/evidence/`.
 - **Evidence of record.** The validation record describes the author's runs
   (`evidence-703eeeb9`). The reviewer's reruns are kept apart in
   `evidence-703eeeb9-reviewer`.
+
+## Candidate `c5c7e276`: re-review, 2026-12-25
+
+### Decision
+
+**Releasable for the stated scope**: the D04 free preview for Setu-TS 0.14.1 on Linux, on Code - OSS 1.138.0 and Cursor 3.33.38 in `--classic` mode.
+
+- No finding blocks. I found no way past Workspace Trust, the launch checks, credential handling, the webview's CSP or its data bounds.
+- The archive rebuilds byte for byte from `0c9fcd4`, passes the auditor, and holds nothing outside the documented set.
+- **W1** is a low-severity product defect: after Clear the panel can state something false about a request. It exposes nothing and starts nothing.
+- W2 and W3 are informational product findings. W4–W6 are gaps in the harness; none hides a failure in this candidate as far as I can show.
+- The two harness changes in `0b6a0ff` do not weaken a gate. One makes the stress row stricter; the other only affects the trusted positive control.
+
+Reviewer: a separate review agent that did not write this change. It edited no tracked file and made no commit, push, PR comment or other external action.
+
+### Revision audited
+
+- Branch `fix/d04-stress-quality-read` at `042c486`, reviewed over `577a8eb..042c486`.
+- Candidate `c5c7e2768a81b06cd445d3fe6017e04992ee8979afd98352d4b5d81a6acfa9e8`, built from `0c9fcd4`.
+- `0b6a0ff` changes two release scripts, one test and one test fixture. `042c486` changes documentation. Neither changes a packaged file.
+- Not in the diff: `src/editor/run.ts`, `src/launch/{launcher,supervisor,credentials}.ts`, `src/session/`, `src/diagnostics/`, `check-evidence.mjs`, `audit-network.mjs`.
+
+### What the reviewer ran
+
+Everything in this section is my own run unless it says otherwise.
+
+**Candidate**
+
+- `candidate-c5c7e276.vsix` and the canonical `.vsix` both have the candidate's hash.
+- A fresh `git archive` of `0c9fcd4`, installed with `npm ci` and built with the repository's `replicaBuild`, gives the same hash.
+- The auditor reports no failure over nine entries. I called it directly, so it rewrote no record.
+- The archive has `activationEvents: ["*"]`, and untrusted and virtual workspaces unsupported. Its bundles contain no `eval(`, `new Function`, `innerHTML` or webview storage. Its only URLs are loopback, two `localhost` strings in the catalog, and the fixed documentation links.
+- Both locks (353 and 42 packages) resolve only from the npm registry, with integrity.
+
+**Gates at `042c486`**
+
+| Gate                             | Result                                                                                                                                   |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`, `format:check`, `build` | pass                                                                                                                                     |
+| `test:coverage`                  | 152/152; every `src` file at least 90% on branch, function and line (lowest: `extension.ts` branches 90.0, `launcher.ts` functions 90.9) |
+| `test:release-unit`              | 194/194                                                                                                                                  |
+| `check:d04-evidence`             | "releasable: 26 pass, 0 fail, 0 open", on the author's evidence                                                                          |
+
+**Installed lanes** (harness at `042c486`; first attempt, all pass)
+
+| Lane                           | Code - OSS                 | Cursor                     |
+| ------------------------------ | -------------------------- | -------------------------- |
+| Trusted (4) and normal cleanup | pass                       | pass                       |
+| Restricted, with its control   | pass, 6 control violations | pass, 6 control violations |
+| Trust off                      | pass                       | pass                       |
+| Egress, Deno and Node          | pass, 0 violations         | pass, 0 violations         |
+| Stress                         | pass                       | not a required row         |
+
+- These are 19 of the 26 rows. With them in place the checker still says "releasable: 26 pass, 0 fail, 0 open"; the other 7 rows were the author's.
+- Stress: p95 510 ms, max 518 ms, RSS +38.4 MiB, heap +16.6 MiB, 3,896 clipped relationships, no frame gap over 50 ms. The burst was refused and recovered.
+- In the egress lanes the extension host connected only to `127.0.0.1:49191` (36 and 38 connections on Code - OSS, 339 and 342 on Cursor). Webview fetch, image and socket were blocked.
+
+**Launch checks.** I generated projects with the published 0.14.1 CLI and ran discovery and `prepareLaunch` on 15 variants of each of five layouts: Node standalone with `.env` and with two custom dotenv files, Deno standalone with a custom dotenv file, and a Node and a Deno workspace.
+
+- All five untouched layouts are accepted.
+- Refused in every layout: an extra statement in the entry, a second port line, a changed hostname, a port expression, an entry linked to a file outside the project, an extra `dev` flag, `&& command` after the script, and a dotenv path with `..`.
+- Refused in both workspaces: a changed sibling script and a changed runner.
+- A different port is refused with a message naming both ports.
+- Accepted by design: CRLF line endings, a repeated Node dotenv flag, and, for Node, an added npm `predev`, which `npm_config_ignore_scripts` stops from running.
+- The extension's dotenv path rule is the same as the CLI's. It also refuses absolute paths, `//`, `$()`, `;`, backslashes, backticks and flags hidden behind a non-breaking space or newline.
+
+**Webview.** I loaded the archive's own `main.js` and `style.css` in headless Chromium under the product's CSP, with markup, script, `javascript:`, command-link and bidirectional-control text in every label, id, status and relation.
+
+- No element was created from the text, no dialog opened, and the only requests were for the page, script and stylesheet.
+- `fetch` and an injected inline script were blocked. `script-src` has no `unsafe-eval`. My `eval` probe returned a value, but it ran through the automation channel, so it says nothing about page code. The bundle contains no `eval`.
+
+**Panel host.** The largest frames I could build are 157–237 KB, under the 256 KiB bound. A flood of 200 messages neither closed the panel nor made it send extra frames, and the real acknowledgement still got through.
+
+**Evidence checker.** I ran it on 13 altered copies of the evidence. It refuses the first run (24 pass, 2 fail), a missing, truncated or failed row, another candidate, a Code - OSS record in a Cursor row, a changed archive, a failed audit, a failed reproduction, and a missing trust-off phase. It accepts three alterations; see W5 and V2.
+
+**Mutation checks.** 16 single-defect mutants of the release scripts in a scratch copy: 10 fail the tests, 6 survive (W6 and V4).
+
+**Isolation.** A path, size and mtime fingerprint of the five real editor folders (424,210 entries) is identical before and after my runs. No process of mine remained, and the lanes' ports were free. The author's evidence folder and the lanes' `profiles` folder were restored.
+
+### The two harness changes in `0b6a0ff`
+
+- **Stress quality read.** It now needs both an empty applied filter and a full page of requests; before, it needed only the page. Removing either condition fails the tests. The first run's record is consistent with the author's explanation: 0 clipped relationships in both attempts, with every other indicator present.
+- **Restricted control.** It now throws when the palette has no Refresh, and waits 10 s instead of 3 s. The control must still activate the product and record a violation. The refusal phase and its file rule are unchanged, and its traced window is about 21 s, longer than the control's.
+- The cause given for the first Cursor failure is unproven. The document says so.
+
+### Findings: shipped product
+
+**W1 (low; S18): after Clear, a request that did reach its handler can be shown as "Did not reach a handler".**
+
+- **Where:** `src/model/presentation.ts:206` and `:311`; `src/model/capture.ts:22` and `:35-43`.
+- **Scenario:** a request's handler has finished, but the request has not, for example because a middleware is still working after `next()`. The user presses Clear, which drops the handler's record. The request's own record arrives afterwards. No handler step is held and every loss counter is 0, so the panel says "Did not reach a handler". `docs/architecture.md:308-310` promises that text only when nothing was lost. The same happens to a request split across a read that was in flight when Clear was pressed, because that batch is dropped whole.
+- **Confirmed:** yes, on a real Node application through the real supervisor, client and session. A `/slow` route answered 200 through its handler; with Clear pressed while its middleware waited, the display model read "200 Did not reach a handler", lost 0, evicted 0. Without Clear it read "Route r2". The in-flight read case is confirmed on the model with synthetic records only.
+- **Likelihood:** small for fast requests. In 60 rounds of 40 fast requests with a Clear at a random moment it did not occur.
+- **Effect:** a developer may look for a routing or authentication fault that does not exist.
+- **Suggested fix:** record the last sequence dropped by Clear, or a "cleared" flag with its time. Show "unknown" for a request without a handler step that started before that point.
+
+**W2 (informational; S14): working out the steps of one request can take quadratic time.**
+
+- **Where:** `src/model/presentation.ts:257-258`.
+- **Scenario:** each failed step walks all of its ancestors. With 4,095 nested failing steps in one request, one call took 110 ms in the extension host. It runs on every frame and every selection while that request is selected. A normal application has a few steps per request, and only the trusted application can produce this.
+- **Confirmed:** yes, on the model with synthetic records. The output stays bounded: 100 steps shown, 3,995 counted as clipped.
+- **Suggested fix:** stop the walk at an ancestor already in `passed`.
+
+**W3 (informational; S13, S18): the message budget can drop the last filter change, so an empty box sits above a filtered list.**
+
+- **Where:** `src/presentation/panel.ts:157-160`; `webview/main.ts:60`.
+- **Scenario:** the user holds Backspace to delete a long filter. Each repeat sends a message, faster than the budget refills. If the last one is dropped, the box is empty but the list still shows "Nothing matches …" or a partial list. Typing again repairs it.
+- **Confirmed:** the host kept an old filter in 4 of 12 simulated runs of 85 to 96 characters at 33 ms per repeat. The shipped webview shows the mismatch without any sign that a message was dropped. I did not reproduce it by hand in an editor. The stress lane's burst relies on the same behaviour, and the earlier candidate also sent one message per keystroke.
+- **Suggested fix:** when a frame's filter differs from the one last asked for, send the filter again; or wait briefly after typing before sending.
+
+### Findings: harness and documentation
+
+**W4 (low; S11, S15): the checks that a reopened panel restores nothing can run before the panel has drawn anything.**
+
+- **Where:** `scripts/release/drive-editor.mjs:699` and `:1087`.
+- **Scenario:** the redesigned webview builds its heading and empty layout at load. The old one did so only on the first frame. `inspectionFrame` waits for that heading, and `panelState` then returns an empty `state`, not `null`, so `s.state !== null` is already true with no rows. A product that restored cleared records in its first frame would pass if that frame came later than the check.
+- **Confirmed:** yes. With the shipped webview and a first frame holding an old record sent after 1.5 s, the harness accepted the panel after 22 ms and reported nothing restored; the record appeared later. The `703eeeb9` webview made the harness wait for the frame. The unit tests do not see this, because their fake panel draws at once.
+- **Effect on this candidate:** none for the trusted rows. All eight of the author's records and all eight of mine show one row after reopening, so a drawn panel was read. For stress it cannot be told: an empty result looks the same either way, and the record does not store it. Also, from reading the code, 24 of the 25 stress Clears act on an already empty list, because the load has ended.
+- **Suggested fix:** wait for `#app[data-frame]` before reading, and give the fake panel a delayed first frame.
+
+**W5 (informational; S17): the evidence checker does not compare a row's fixture or measured numbers.**
+
+- **Where:** `scripts/release/check-evidence.mjs`, `rowStatus` and `requiredRows`.
+- **Scenario:** the Deno trusted record copied over the Node row is accepted as 26 of 26. So is a stress record with a p95 of 99,999 ms and no clipped relationships whose `result` still says `pass`. The lanes write these correctly today; only a wrong file or a harness bug would get through.
+- **Confirmed:** yes, on scratch copies. The author's records name the right fixture in every trusted, egress, crash and stress row.
+- **Suggested fix:** compare `detail.fixture` with the row, and run `evaluateStress` again on the stored numbers.
+
+**W6 (informational; test gaps): two new harness conditions are not covered by a unit test.**
+
+- **Where:** `scripts/release/host-lanes.mjs:1246` (the control's missing Refresh); `scripts/release/drive-editor.mjs`, `measuredAction` (completion by applied filter).
+- **Scenario:** removing either leaves every unit test passing. Without the second, a frame already on its way would count as the answer to a filter, and latency would look better than it is.
+- **Confirmed:** yes, by mutation. The code is correct today.
+- **Suggested fix:** test the control driver with a palette that has no Refresh, and run `measuredAction` against a DOM with an unrelated frame first.
+
+### Accuracy of `docs/d04-validation.md`
+
+- I compared its tables with the records. Results, times, source commits, versions, process counts, stress numbers, survivor counts and package counts agree. Egress connection counts agree with the author's records.
+- The statement that all runs except stress and Restricted Mode used `0c9fcd4` matches each record. The two preparation refusals carry the framework commit instead, because they come from preparation.
+- The two first-run failures are reported fairly, and their records are kept.
+- "25 Clears, five reopens" is true of what the lane did, but W4 limits what it shows.
+- The record still says the review is pending. That is correct until this report is filed.
+
+### Status of earlier findings
+
+- **S1, S3, T1:** still resolved. My trust-off rows on both products refuse with the setting off, after turning it on with the restart declined, and after an extension-host restart; Launch opened nothing each time. **T2 and T3:** unchanged.
+- **U1:** open. The auditor still passes a URL written with `\u0040`, with escaped slashes or with an upper-case scheme. The candidate contains none.
+- **U2:** open. `const r = require; r(x)`, `process.getBuiltinModule(x)` and `eval("require")` are still not reported. The candidate contains none.
+- **U3:** did not recur in the author's runs or mine. The cause is still unknown.
+- **U4, U5:** open; their files are not in the diff. I did not test them again.
+- **U6:** open; `docs.test.mjs` is not in the diff.
+- **V1:** open, reproduced. Preparation and the release build accept an altered `@setu-ts/diagnostics-plugin` and refuse an altered `@setu-ts/common`. This candidate is unaffected: my build followed a fresh `npm ci` and matches byte for byte.
+- **V2:** open in the checker, which accepted a mixed source commit without a word. The document names both commits.
+- **V3:** no longer applies. The `middleware` term is gone, and an action now ends when the panel reports the filter it applied.
+- **V4:** open for four of the five mutants, reproduced. The fifth no longer exists: `measuredAction` was rewritten; see W6.
+- **V5:** open, both cases reproduced on synthetic traces.
+
+### Other changes since `703eeeb9`
+
+- **Refusal messages** hold only fixed text, project-relative file names, member names limited to lowercase words and hyphens, and ports. Code - OSS renders them as plain text.
+- **Auditor allowance.** It removes two exact catalog statements and allows one documentation link. That cannot hide another URL.
+- **CSP, message validation and the frame bound** are unchanged. The one new message value is the `names` documentation topic, which maps to a fixed URL.
+- **Uncharged acknowledgement.** It allows one attempt per frame sent, so it cannot be used to flood the host. A forged acknowledgement can use up that attempt, but only code already running in the panel could send it, and the result is that the panel closes.
+- **Framework preparation** installs with `--ignore-scripts` and pinned versions, for development only.
+
+### What could not be verified
+
+- **Relied on the author's records:** virtual on both products, both crash rows, web, the two preparation refusals, and the two-replica reproducibility script. My own single rebuild matches both of its replicas.
+- **Known only from the record:** the cause of the first Cursor Restricted Mode failure, because its trace was not kept, and the statement that the unchanged lane passed when repeated.
+- **Not tested:** Microsoft VS Code, remote windows, Windows, macOS, Cursor's Agents window, suspend and resume, and a startup slower than 30 s.
+- W2 and part of W1 rest on synthetic records; W3 on simulated key timing.
+
+### Before release
+
+- File this review and update the "Awaiting review" and "Release decision" text in `docs/d04-validation.md`.
+- W1 and W4 are worth fixing first. Neither has to hold this preview.
+
+### Reviewer's files
+
+All under `.tmp/review-c5c7e276/`:
+
+- build and archive: `scripts/rebuild.mjs`, `rebuild.{json,log}`, `audit.mjs`, `x/cand/`
+- gates: `gates.txt` and one log per gate
+- probes: `scripts/{model-probe,gen-probe,live-clear}.ts`, `web-probe.mjs`, `reopen-probe.mjs`, `checker-probe.mjs`, `mutants.mjs`, `url.mjs`, `plugin-tamper.mjs`, `groups.mjs`, with their logs
+- lanes: `scripts/lanes.sh`, `lanes.txt`, `lane-*.log`
+- isolation: `home-before.txt`, `home-after.txt`
+
+The rerun records are in `.tmp/release/d04/evidence-c5c7e276-reviewer/`.
+
+### Author's response, 2026-12-25
+
+Not part of the review. The reviewer's text above is unchanged.
+
+- **W1, confirmed, open.** Reproduced on the display model: the same request
+  reads as reaching its handler without Clear, and as "Did not reach a
+  handler" with it, both with zero losses. The architecture document now
+  states the exception. The fix changes the packaged product, so it needs a
+  new candidate; whether to hold the release for it is the maintainer's
+  decision.
+- **W4, confirmed, open.** The checks read a panel whose heading exists before
+  its first frame. The trusted records hold one row after reopening, so they
+  read a drawn panel; the stress row's five reopens prove nothing either way.
+- **W2, W3, W5, W6, open.** Follow-ups. W2 and W3 are in the product; W5 and W6
+  are in the harness and its tests.
+- **The repeated Cursor lane.** The unchanged Restricted Mode lane was run
+  again at `0c9fcd4`, before `0b6a0ff` was written, and passed. A later rerun
+  replaced that record, so only the final one is kept.
+- **After the review.** `1a460f5` replaces the trusted control's fixed wait
+  with a bounded read of the trace (CodeRabbit review of PR 22) and tests the
+  missing-Refresh half of W6. The reviewer did not see it. Restricted Mode was
+  rerun with it on both products and passed.
+- **Evidence of record.** The validation record describes the author's runs:
+  the set reviewed is `evidence-c5c7e276`, and the one with the later
+  Restricted Mode reruns is `evidence-c5c7e276-pr22`. The reviewer's reruns are
+  kept apart in `evidence-c5c7e276-reviewer`.

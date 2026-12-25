@@ -157,6 +157,8 @@ export const timeouts = {
   settle: 5000,
   restart: 3000,
   poll: 200,
+  // Between readings of a growing file trace, which is parsed whole.
+  trace: 500,
 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -383,11 +385,14 @@ const ROWS = "#view tbody tr";
 
 /** What the panel shows: state, the current tab's rows or nodes, losses. */
 export async function panelState(frame) {
+  // Read first: what is read after it is at least as new.
+  const filter = await frame.locator("#app").getAttribute("data-filter");
   const state = (await frame.locator(".state-name").innerText()).trim();
   const names = await frame.locator(".quality dt").allTextContents();
   const values = await frame.locator(".quality dd").allTextContents();
   return {
     state: state === "Not connected" ? null : state,
+    filter,
     rows: (await frame.locator(ROWS).allInnerTexts()).map((t) => t.trim()),
     // Two records can read alike; their identities never do.
     ids: await frame
@@ -482,6 +487,27 @@ export async function driveRefusal(page) {
     restrictedBadge,
     editorPromptsDeclined: declinedPrompts.splice(0),
   };
+}
+
+/**
+ * The refusal gate's trusted control: one Refresh, then the bracket stays
+ * open until the trace shows an access the gate would refuse.
+ * `violations(driven)` counts those inside the bracket so far.
+ */
+export async function driveControl(page, extensionHost, violations) {
+  const start = Date.now() / 1000;
+  if (!(await runCommand(page, "refresh")))
+    throw new Error("The control's palette has no Refresh");
+  return until(
+    async () => {
+      const driven = { bracket: [start, Date.now() / 1000], extensionHost };
+      return (await violations(driven)) > 0 ? driven : undefined;
+    },
+    {
+      poll: timeouts.trace,
+      what: "the trusted control to read a project file",
+    },
+  );
 }
 
 /** Closes the window as a person would; the extension deactivates. */
@@ -1054,13 +1080,15 @@ async function stressRun(
   const loaded = await loading;
   await showTab(frame, "requests");
   await frame.locator("input[type=search]").fill("");
-  // Read only once the host has answered the cleared filter: a full first
-  // page of requests, not the last filter's (review F5).
+  // Read only once the host has answered the cleared filter (review F5). A
+  // full page of requests does not show that: "route" matches them all.
   const quality = (
     await until(
       async () => {
         const s = await panelState(frame);
-        return s.rows.length >= STRESS_PAGE_ROWS ? s : undefined;
+        return s.filter === "" && s.rows.length >= STRESS_PAGE_ROWS
+          ? s
+          : undefined;
       },
       { what: "the unfiltered panel after the load" },
     )

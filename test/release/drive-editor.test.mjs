@@ -9,6 +9,7 @@ import {
   checkScope,
   closeActiveEditor,
   closeWindow,
+  driveControl,
   driveRefusal,
   hostileWebview,
   inspectWorkflow,
@@ -44,6 +45,7 @@ Object.assign(timeouts, {
   settle: 1,
   restart: 1,
   poll: 5,
+  trace: 5,
 });
 import { FakePanel, FakeWorkbench, fakeChromium } from "./fake-workbench.mjs";
 
@@ -246,6 +248,34 @@ test("a refusal context records what each command offered and declines dialogs",
   await assert.rejects(
     driveRefusal(ui),
     /No declining button in a dialog offering Trust/,
+  );
+});
+
+test("the trusted control waits for a refused access, and needs one", async () => {
+  const { ui } = product();
+  let refreshed = 0;
+  ui.commands[TITLES.refresh] = () => refreshed++;
+  const host = { tids: [4] };
+  const brackets = [];
+  // The access is traced late, as a slow editor's is.
+  const driven = await driveControl(ui, host, async (so) => {
+    assert.equal(refreshed, 1);
+    assert.equal(so.extensionHost, host);
+    brackets.push(so.bracket);
+    return brackets.length < 4 ? 0 : 2;
+  });
+  assert.equal(brackets.length, 4);
+  assert.deepEqual(driven, { bracket: brackets[3], extensionHost: host });
+  assert.ok(driven.bracket[1] > brackets[0][1], "the bracket stays open");
+  assert.equal(driven.bracket[0], brackets[0][0]);
+  await assert.rejects(
+    driveControl(ui, host, async () => 0),
+    /Timed out waiting for the trusted control to read a project file/,
+  );
+  delete ui.commands[TITLES.refresh];
+  await assert.rejects(
+    driveControl(ui, host, async () => 1),
+    /The control's palette has no Refresh/,
   );
 });
 
@@ -679,6 +709,13 @@ test("the stress workflow runs load and actions, the burst, Clears and reopens",
     typeof arg === "number"
       ? (capture.filter = "zz-no-match")
       : { kind: "filter", ms: 40 };
+  // The host still shows another tab's filter, which matches every request:
+  // a full page, but not the unfiltered counts.
+  let asked = 0;
+  Object.defineProperty(capture, "answered", {
+    get: () => (++asked <= 2 ? "route" : undefined),
+  });
+  capture.lost = () => (asked <= 2 ? "7" : "0");
   const calls = [];
   const result = await stressWorkflow(ui, {
     http,
@@ -699,6 +736,7 @@ test("the stress workflow runs load and actions, the burst, Clears and reopens",
   assert.deepEqual(calls, ["baseline", "settle"]);
   assert.deepEqual(result.latencies, [40, 40, 40, 40, 40, 40]);
   assert.deepEqual(result.loaded, { count: 5 });
+  assert.equal(result.quality, "Lost before they were read: 0");
   assert.equal(result.burst.refused, true);
   assert.equal(result.staleAfterClear, false);
   assert.ok(

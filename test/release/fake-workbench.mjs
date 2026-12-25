@@ -316,12 +316,17 @@ export class FakePanel {
             ? [{ text: "Setu-TS Inspection" }]
             : [],
         );
+      case "#app":
+        return new Locator(() => [{ text: "" }], {
+          attribute: (name) =>
+            name === "data-filter" ? (this.answered ?? this.filter) : null,
+        });
       case ".state-name":
         return texts(() => [this.state]);
       case ".quality dt":
         return texts(() => ["Lost before they were read"]);
       case ".quality dd":
-        return texts(() => ["0"]);
+        return texts(() => [this.lost?.() ?? "0"]);
       case "#view tbody tr":
         return new Locator(() =>
           this.shown().map(({ id, text }) => ({
