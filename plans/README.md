@@ -11,7 +11,8 @@ and the canonical plan for each.
    webview.
 4. [D03b renewal](d03b-renewal.md): the contract pin moved to `v0.10.0`, and
    session renewal without relaunch (framework M98o).
-5. [D04 release](d04-release.md): release qualification of the free preview.
+5. [D04 release](d04-release.md): release qualification of the free preview,
+   released as `v0.0.1` on 2026-12-25.
    Requires D03b, D06, the framework `0.12.0` packages on npm, and editor/OS
    evidence. Rebased 2026-11-05 onto `0.12.0` (read at framework `develop`
    until the release) and onto Node applications; moved to `0.14.1` on

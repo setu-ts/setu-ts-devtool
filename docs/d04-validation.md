@@ -5,7 +5,9 @@ S01–S18 ledger. The plan is [plans/d04-release.md](../plans/d04-release.md);
 the independent review is [d04-security-review.md](d04-security-review.md).
 
 **Reviewed.** Every row passes on `c5c7e276`, and the renewed independent review
-of 2026-12-25 found it releasable for the stated scope.
+of 2026-12-25 found it releasable for the stated scope. It was published on
+2026-12-25 as the GitHub pre-release
+[`v0.0.1`](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.1).
 
 ## Candidate
 
@@ -258,4 +260,13 @@ finding blocks. Still open:
 - **Informational or earlier:** W2, W3, W5, W6 (its Refresh half is now tested, `1a460f5`), U1–U6, V1, V2, V4 and V5. V3 no
   longer applies.
 
-Creating the GitHub release remains a separate, explicitly authorized action.
+## Publication
+
+With the maintainer's approval, `c5c7e276` was published on 2026-12-25 as the
+GitHub pre-release `v0.0.1`, tagged on `main` at `9d16a7e` after CI passed there.
+Nothing packaged changed between `0c9fcd4` and that commit, and two clean
+rebuilds from it are byte-identical to the candidate. The published VSIX and
+checksum file, downloaded without signing in, pass `sha256sum -c` and match the
+candidate. The download installs in Code - OSS and in Cursor with fresh
+profiles; the installed copy was listed, not launched. Open VSX and the
+Marketplace remain separate, explicitly authorized actions.

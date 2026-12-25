@@ -1,13 +1,14 @@
 # Devtool roadmap
 
-Status, updated 2026-11-11: D01–D03 are implemented and locally verified. D03b
+Status, updated 2026-12-25: D01–D03 are implemented and locally verified. D03b
 (the contract pin moved to framework `v0.10.0`, and session renewal) is
 implemented and independently reviewed. D06 (Node applications) is implemented
 and independently reviewed, and its contract pin moved to the framework
 `v0.11.0` release (2026-10-30), the first that contains M126 (a Node diagnostics
-listener); it merged on 2026-11-04. D04 (the preview release) is in progress,
-by the maintainer's decision of 2026-10-29: its first commit moves the contract
-pin to framework `v0.12.0` (released 2026-11-07), and it moved again to
+listener); it merged on 2026-11-04. D04 shipped the free
+preview on 2026-12-25 as the GitHub pre-release
+[`v0.0.1`](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.1).
+Its contract pin moved to framework `v0.12.0` (released 2026-11-07), then to
 `v0.14.1` (released 2026-12-24) before the release. The [milestone table](#milestones) is the status record; per-milestone evidence is linked from it.
 
 P01–P03 describe product direction, not approved implementation plans. Write a
@@ -41,7 +42,7 @@ The devtool consumes the framework's authenticated local diagnostics connector
   `scripts/framework-pin.json` since 2026-12-24. D01–D03 were qualified
   against `26aebd0e` (2026-09-27, M98a–g), D03b against `v0.10.0`, D06 against
   `v0.11.0`, and D04's first candidates against `v0.12.0`. Candidate
-  `c5c7e276` passes every installed row on this pin; its independent review of 2026-12-25 found nothing blocking.
+  `c5c7e276` passes every installed row on this pin; its independent review of 2026-12-25 found nothing blocking, and it shipped as `v0.0.1`.
 - **Framework release `v0.8.0`** — tag at merge commit
   `6520e12e03118a9fc96f893a907aa7f6e3751e59` (2026-10-03). It contains the
   M98h–n observation families and M98o session renewal. D03b consumes M98o;
@@ -183,7 +184,7 @@ contexts must be refused explicitly.
 | D02  | Implemented; independently reviewed | Explicit launch, pairing, bounded reader, teardown             | D01 + M98a–c + local compatibility evidence                     | [D02 plan](plans/d02-connection.md) |
 | D03  | Implemented; independently reviewed | Requests with their steps, composition, routes and startup     | D01 fixtures for parallel UI work; D02 for integration          | [D03 plan](plans/d03-inspection.md) |
 | D03b | Implemented; independently reviewed | Session renewal without relaunch                               | D02; contract pin moved to `v0.10.0` (contains M98o)            | [D03b plan](plans/d03b-renewal.md)  |
-| D04  | In progress; pin moved to `v0.14.1` | Security/compatibility exercises, VSIX, free preview docs      | D01–D03b, D06; framework `0.14.1` released; pinned packages     | [D04 plan](plans/d04-release.md)    |
+| D04  | Released as `v0.0.1`, 2026-12-25    | Security/compatibility exercises, VSIX, free preview docs      | D01–D03b, D06; framework `0.14.1` released; pinned packages     | [D04 plan](plans/d04-release.md)    |
 | D06  | Implemented; independently reviewed | Node applications: npm project discovery, launch under `tsx`   | D02; framework M126 released; pin moved to that release         | [D06 plan](plans/d06-node.md)       |
 | D05  | Direction only                      | Health summary, generator/task UI                              | D04; separate plan                                              |                                     |
 | P01  | Direction only                      | Live analysis, multi-app workflows                             | D04; separate plan                                              |                                     |
