@@ -962,44 +962,71 @@ export async function measuredAction(frame, index) {
 
 /**
  * The 100-message burst: synchronous input events whose last clears the
- * filter. Under the panel's message budget the host applies an early one, so
- * the list stays empty although the box is clear; a single later change
- * recovers it. A panel disposed by the burst counts as refused and is reopened.
+ * filter, sent as soon as a frame is drawn. The host sends the next frame half
+ * a second later, so by then it has read them all: if that frame still has an
+ * early text, the message budget refused the last one. The panel must then ask
+ * again and show the unfiltered list with no further input. A panel the burst
+ * closed is reopened for the steps after it, and has not recovered.
  */
 export async function burst(page, frame, count = 100) {
-  await frame.evaluate((n) => {
-    const input = document.querySelector("input[type=search]");
-    for (let i = 0; i < n; i++) {
-      input.value = i === n - 1 ? "" : "zz-no-match";
-      input.dispatchEvent(new Event("input"));
-    }
-  }, count);
-  await sleep(timeouts.restart);
+  let filters = [];
   let panelDisposed = false;
-  let rows = null;
   try {
-    rows = (await panelState(frame)).rows.length;
+    filters = await frame.evaluate(
+      (n) =>
+        new Promise((resolve) => {
+          const app = document.querySelector("#app");
+          const input = document.querySelector("input[type=search]");
+          const type = (value) => {
+            input.value = value;
+            input.dispatchEvent(new Event("input"));
+          };
+          const seen = [];
+          let drawn = app.dataset.frame;
+          let sent = false;
+          const finish = () => {
+            observer.disconnect();
+            clearTimeout(timer);
+            resolve(seen);
+          };
+          const timer = setTimeout(finish, 10_000);
+          const observer = new MutationObserver(() => {
+            if (app.dataset.frame === drawn) return;
+            drawn = app.dataset.frame;
+            if (!sent) {
+              sent = true;
+              for (let i = 0; i < n; i++)
+                type(i === n - 1 ? "" : "zz-no-match");
+              return;
+            }
+            seen.push(app.dataset.filter);
+            if (app.dataset.filter === "") finish();
+          });
+          observer.observe(app, { attributes: true });
+          // Asks for the frame the burst follows.
+          type("zz-first");
+        }),
+      count,
+    );
   } catch {
     panelDisposed = true;
   }
-  const refused = panelDisposed || rows === 0;
-  await sleep(timeouts.restart);
-  let current = panelDisposed ? await openInspection(page) : frame;
-  await current.locator("input[type=search]").fill("x");
-  await sleep(timeouts.refresh);
-  await current.locator("input[type=search]").fill("");
-  const recovered = await until(
-    async () => (await panelState(current)).rows.length > 0,
-    {
+  const refused = panelDisposed || filters[0] === "zz-no-match";
+  const current = panelDisposed ? await openInspection(page) : frame;
+  const recovered =
+    !panelDisposed &&
+    filters.at(-1) === "" &&
+    (await until(async () => (await panelState(current)).rows.length > 0, {
       what: "the panel's recovery after the burst",
-    },
-  ).then(
-    () => true,
-    () => false,
-  );
+    }).then(
+      () => true,
+      () => false,
+    ));
+  // The steps after it start with a full message budget.
+  await sleep(timeouts.restart);
   return {
     refused,
-    rowsAfterBurst: rows,
+    filtersAfterBurst: filters.slice(0, 10),
     panelDisposed,
     recovered,
     frame: current,
@@ -1129,12 +1156,12 @@ async function stressRun(
     timeoutMs: timeouts.capture,
     what: "Idle after Stop",
   });
-  const { refused, rowsAfterBurst, panelDisposed, recovered } = burstResult;
+  const { refused, filtersAfterBurst, panelDisposed, recovered } = burstResult;
   return {
     latencies,
     loaded,
     quality,
-    burst: { refused, rowsAfterBurst, panelDisposed, recovered },
+    burst: { refused, filtersAfterBurst, panelDisposed, recovered },
     staleAfterClear,
     settled,
     frames,

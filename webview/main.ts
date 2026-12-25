@@ -42,8 +42,8 @@ const filters: Record<Tab, string> = {
   routes: "",
   startup: "",
 };
-/** The filter last sent, which the host has or is about to have. */
-let asked = "";
+/** The filter last sent, which the host has, is about to have or refused. */
+let asked = { text: "", eventPage: 0, nodePage: 0 };
 /** The tab whose list a selection came from; its pane shows there only. */
 const HOME = {
   request: "requests",
@@ -56,8 +56,8 @@ const send = (kind: string, extra: Record<string, unknown> = {}): void =>
 const select = (id: string | null): void => send("select", { id });
 const documentation = (topic: Topic): void => send("documentation", { topic });
 function filter(eventPage: number, nodePage: number): void {
-  asked = filters[tab];
-  send("filter", { text: asked, eventPage, nodePage });
+  asked = { text: filters[tab], eventPage, nodePage };
+  send("filter", asked);
 }
 
 const cell = (className: string, text: string): HTMLElement =>
@@ -155,13 +155,15 @@ bar.append(
   button("Stop application", "action", () => {
     // The host drops its filter with the session.
     for (const [name] of TABS) filters[name] = "";
-    asked = "";
+    asked = { text: "", eventPage: 0, nodePage: 0 };
     send("stop");
   }),
 );
 
 const input = el("input") as HTMLInputElement;
 input.type = "search";
+// The host refuses longer text.
+input.maxLength = 256;
 input.addEventListener("input", () => {
   filters[tab] = input.value;
   filter(0, 0);
@@ -231,7 +233,7 @@ function show(next: Tab): void {
   if (!frame) return;
   // Each list starts at its first page, with the filter it was left with.
   const { component, route, request } = frame.model.page;
-  if (filters[tab] !== asked) filter(0, 0);
+  if (filters[tab] !== asked.text) filter(0, 0);
   else if (component > 0 || route > 0) filter(request, 0);
   render(frame);
 }
@@ -490,10 +492,16 @@ window.addEventListener("message", (event: MessageEvent<unknown>) => {
     return;
   const next = value as Frame;
   // A panel shown again starts over, while the host kept its filter.
-  if (!frame) filters[tab] = asked = next.model.page.filter;
+  if (!frame) {
+    filters[tab] = next.model.page.filter;
+    asked = { ...asked, text: filters[tab] };
+  }
   frame = next;
   generation = frame.generation;
   render(frame);
+  // The host refused the last change, or sent this frame before it arrived;
+  // asking twice does no harm. One request per frame at most.
+  if (frame.model.page.filter !== asked.text) send("filter", asked);
   send("acknowledge", { frame: frame.frame });
 });
 vscode.postMessage({ kind: "ready", version: 1, generation });

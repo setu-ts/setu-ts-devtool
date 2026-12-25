@@ -390,3 +390,42 @@ test("panel byte-trims the selected record last and forgets one it cannot show",
   assert.equal(message.selected, null);
   panel.dispose();
 });
+
+test("a refused message is answered with a frame, so the panel can ask again", async () => {
+  const value = session();
+  const panel = new InspectionPanel(context(), value.value);
+  const index = editor.panels.length - 1;
+  const fake = editor.panels[index]!;
+  fake.receive({ kind: "ready", version: 1, generation: "" });
+  const first = await frame(index);
+  const header = { version: 1, generation: first.generation };
+  const acknowledge = (sent: { frame: number }) =>
+    fake.receive({ ...header, kind: "acknowledge", frame: sent.frame });
+  const filter = (text: string) =>
+    fake.receive({
+      ...header,
+      kind: "filter",
+      text,
+      eventPage: 0,
+      nodePage: 0,
+    });
+  const applied = () =>
+    (fake.messages.at(-1) as { model: { page: { filter: string } } }).model.page
+      .filter;
+  acknowledge(first);
+  // Within the budget nothing is sent that nobody asked for.
+  await delay(520);
+  fake.receive({ ...header, kind: "unknown" });
+  assert.equal((await frame(index, 20)).frame, first.frame);
+  // The last accepted text is shown before the budget refuses the next one.
+  for (let i = 0; i < 19; i++) filter("zz");
+  const second = await frame(index, 5);
+  assert.equal(second.frame, first.frame + 1);
+  acknowledge(second);
+  for (let i = 0; i < 5; i++) filter("");
+  assert.equal(applied(), "zz");
+  // The refusals share one frame, at the ordinary rate.
+  assert.equal((await frame(index, 20)).frame, second.frame);
+  assert.equal((await frame(index, 600)).frame, second.frame + 1);
+  panel.dispose();
+});

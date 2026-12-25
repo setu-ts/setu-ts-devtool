@@ -307,11 +307,11 @@ loss. Requests are joined to their steps from the retained records on each
 projection, one level deep, so there is no index to prune and no cycle to
 follow. Steps whose request has not arrived are counted as unfinished. A request
 without a handler step reads as "did not reach a handler" only when nothing was
-lost, and as unknown otherwise. Clear is not counted as a loss, so a request
-still running when it is pressed can read that way although its handler ran
-(review W1, open). The framework reports every step as a direct
-child of its request; nesting is read from the inclusive intervals and is a
-display aid, not a reported fact. Durations stay inclusive, nullable timings
+lost, and as unknown otherwise. Clear is not counted as a loss, but the capture
+keeps the time at which the last cleared record ended: a request that began by
+then reads as unknown, cleared while running. The framework reports every step
+as a direct child of its request; nesting is read from the inclusive intervals
+and is a display aid, not a reported fact. Durations stay inclusive, nullable timings
 stay unknown, and streaming response production is not full stream time.
 
 ## Presentation protocol
@@ -329,6 +329,12 @@ built-in topic ID. Launch and project selection remain native commands. The host
 maps documentation IDs to exact packaged HTTPS destinations; messages never
 supply URLs, filesystem paths, command IDs, scripts or endpoint values. Do not
 register a generic command executor or file-reader bridge.
+
+The host drops a message over the budget unread, and answers the drop with a
+frame at the ordinary rate. Every frame names the filter it applied. When that
+is not the filter last asked for, the panel asks again, once per frame, so the
+list cannot stay filtered under an empty box. A dropped Clear, Stop or
+selection is not repeated.
 
 Host frames contain connection/app state, paged display records, capture-quality
 counts and fixed errors. Exclude session ID/key, absolute paths, environment,

@@ -72,7 +72,8 @@ export function requestRoute(
   if (value.routeId !== null)
     return nodeName(value.route, "route", value.routeId);
   if (value.reached === "handler") return "No route";
-  return value.reached === "none"
-    ? "Did not reach a handler"
+  if (value.reached === "none") return "Did not reach a handler";
+  return value.reached === "cleared"
+    ? "Unknown, cleared while running"
     : "Unknown, records were lost";
 }

@@ -667,36 +667,91 @@ test("the burst is refused when the host keeps an early value, and recovers", as
   const { ui, capture } = product();
   ui.panel = capture;
   capture.request("op1");
-  // The host applied an early message: the list stays filtered empty.
-  capture.evaluateResult = () => (capture.filter = "zz-no-match");
-  const result = await burst(ui, capture, 100);
-  assert.deepEqual(
-    [
-      result.refused,
-      result.rowsAfterBurst,
-      result.panelDisposed,
-      result.recovered,
-    ],
-    [true, 0, false, true],
-  );
-  // All 100 applied: the box and the list agree, so nothing was refused.
-  capture.evaluateResult = () => (capture.filter = "");
-  assert.equal((await burst(ui, capture, 100)).refused, false);
-  // A panel that went away counts as refused and is reopened.
-  const gone = new FakePanel();
-  gone.evaluateResult = () => {};
-  gone.locator = (selector) => {
-    if (selector === ".state-name") throw new Error("frame detached");
-    return FakePanel.prototype.locator.call(gone, selector);
+  const outcome = async (filters) => {
+    capture.evaluateResult = () => filters;
+    const { refused, filtersAfterBurst, panelDisposed, recovered } =
+      await burst(ui, capture, 100);
+    assert.deepEqual(filtersAfterBurst, filters);
+    assert.equal(panelDisposed, false);
+    return [refused, recovered];
   };
+  // The host applied an early message, and the panel asked again by itself.
+  assert.deepEqual(await outcome(["zz-no-match", ""]), [true, true]);
+  // All 100 applied: the box and the list agree, so nothing was refused.
+  assert.deepEqual(await outcome([""]), [false, true]);
+  // The list stayed filtered above an empty box, or no frame came at all.
+  assert.deepEqual(await outcome(["zz-no-match", "zz-no-match"]), [
+    true,
+    false,
+  ]);
+  assert.deepEqual(await outcome([]), [false, false]);
+  // A panel that went away counts as refused, is reopened, and did not recover.
+  const gone = new FakePanel({
+    evaluate: () => {
+      throw new Error("frame detached");
+    },
+  });
   const disposed = await burst(ui, gone, 100);
-  assert.equal(disposed.panelDisposed, true);
+  assert.deepEqual(
+    [disposed.refused, disposed.panelDisposed, disposed.recovered],
+    [true, true, false],
+  );
   assert.equal(disposed.frame, capture);
   // A panel that never shows rows again has not recovered.
   const empty = product();
   empty.ui.panel = empty.capture;
-  empty.capture.evaluateResult = () => {};
+  empty.capture.evaluateResult = () => ["zz-no-match", ""];
   assert.equal((await burst(empty.ui, empty.capture, 100)).recovered, false);
+});
+
+test("the burst follows a frame and reads the filters of the next ones", async () => {
+  const app = { dataset: { frame: "1", filter: "" } };
+  const typed = [];
+  const input = { dispatchEvent: () => typed.push(input.value) };
+  let observed;
+  let observing = true;
+  const names = ["document", "MutationObserver"];
+  const saved = names.map((name) => globalThis[name]);
+  globalThis.document = {
+    querySelector: (selector) => (selector === "#app" ? app : input),
+  };
+  globalThis.MutationObserver = class {
+    constructor(callback) {
+      observed = callback;
+    }
+    observe() {}
+    disconnect() {
+      observing = false;
+    }
+  };
+  const draw = (frame, filter) => {
+    Object.assign(app.dataset, { frame, filter });
+    observed();
+  };
+  try {
+    const { ui, capture } = product();
+    ui.panel = capture;
+    capture.request("op1");
+    capture.evaluate = (body, argument) => {
+      const filters = body(argument);
+      // Nothing is sent before a frame, or by a change that is not a frame.
+      observed();
+      assert.deepEqual(typed, ["zz-first"]);
+      draw("2", "zz-first");
+      assert.equal(typed.length, 6);
+      assert.deepEqual(typed.slice(-2), ["zz-no-match", ""]);
+      draw("3", "zz-no-match");
+      assert.equal(observing, true);
+      draw("4", "");
+      assert.equal(observing, false);
+      return filters;
+    };
+    const result = await burst(ui, capture, 5);
+    assert.deepEqual(result.filtersAfterBurst, ["zz-no-match", ""]);
+    assert.deepEqual([result.refused, result.recovered], [true, true]);
+  } finally {
+    names.forEach((name, index) => (globalThis[name] = saved[index]));
+  }
 });
 
 test("the stress workflow runs load and actions, the burst, Clears and reopens", async () => {
@@ -706,9 +761,7 @@ test("the stress workflow runs load and actions, the burst, Clears and reopens",
     status: "Setu: Live",
   });
   capture.evaluateResult = (arg) =>
-    typeof arg === "number"
-      ? (capture.filter = "zz-no-match")
-      : { kind: "filter", ms: 40 };
+    typeof arg === "number" ? ["zz-no-match", ""] : { kind: "filter", ms: 40 };
   // The host still shows another tab's filter, which matches every request:
   // a full page, but not the unfiltered counts.
   let asked = 0;
@@ -746,9 +799,7 @@ test("the stress workflow runs load and actions, the burst, Clears and reopens",
   // Records reappearing in a reopened panel are reported.
   const stale = product({ status: "Setu: Live" });
   stale.capture.evaluateResult = (arg) =>
-    typeof arg === "number"
-      ? (stale.capture.filter = "zz-no-match")
-      : { kind: "filter", ms: 1 };
+    typeof arg === "number" ? ["zz-no-match", ""] : { kind: "filter", ms: 1 };
   stale.ui.commands[TITLES.inspect] = () => {
     stale.ui.panel = stale.capture;
     if (stale.capture.rows.length === 0 && stale.reopened++ > 0)

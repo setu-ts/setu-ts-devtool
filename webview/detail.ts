@@ -103,11 +103,21 @@ export function detail(
       el(
         "p",
         "muted note",
-        steps.length === 0
-          ? "The application reported no steps for this request."
-          : "Each duration includes the steps nested inside it.",
+        steps.length > 0
+          ? "Each duration includes the steps nested inside it."
+          : request.reached === "none"
+            ? "The application reported no steps for this request."
+            : "No steps are held for this request.",
       ),
     ];
+    if (request.reached === "cleared")
+      result.push(
+        el(
+          "p",
+          "muted note",
+          "Steps that ended before Clear are no longer shown.",
+        ),
+      );
     if (value.clippedSteps)
       result.push(
         el("p", "muted note", `${value.clippedSteps} more steps not shown.`),

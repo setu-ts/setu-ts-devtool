@@ -60,8 +60,23 @@ test("capture bounds retention, accounts gaps, Clear preserves cursor and drops 
   assert.equal(store.snapshot, snapshot);
   store.append(batch([{ ...event, sequence: 4211 }], 4210), store.revision);
   assert.equal(store.events.length, 1);
+  // The latest end of a cleared record, or of one dropped in flight.
+  assert.equal(store.clearedAtMs, 1);
+  store.append(
+    batch([{ ...event, sequence: 4212, atMs: 7, durationMs: 2 }], 4211),
+    revision,
+  );
+  assert.equal(store.clearedAtMs, 9);
+  // Records from before the runtime carry no times.
+  store.append(
+    batch([{ ...event, sequence: 4213, atMs: null, durationMs: null }], 4212),
+    store.revision,
+  );
+  store.clear();
+  assert.equal(store.clearedAtMs, 9);
   store.reset();
   assert.equal(store.cursor, 0);
+  assert.equal(store.clearedAtMs, null);
   assert.equal(store.snapshot, undefined);
 });
 test("allowlisted projections own frozen copies and enforce the adapter identity/budgets", () => {

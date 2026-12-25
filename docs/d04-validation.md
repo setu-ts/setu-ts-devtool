@@ -254,11 +254,14 @@ finding blocks. Still open:
 
 - **W1 (low, product).** After Clear, a request whose handler had already
   finished can read "Did not reach a handler".
+  Fixed after `v0.0.1`, for the next version: it reads "Unknown, cleared while
+  running".
 - **W4 (low, harness).** The checks that a reopened panel restores nothing can
   read it before it draws. The trusted records show that they did not; for the
   stress row it cannot be told.
 - **Informational or earlier:** W2, W3, W5, W6 (its Refresh half is now tested, `1a460f5`), U1–U6, V1, V2, V4 and V5. V3 no
-  longer applies.
+  longer applies. W3 is fixed after `v0.0.1`, for the next version: the panel
+  asks again for a filter the message budget refused.
 
 ## Publication
 

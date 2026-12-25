@@ -155,7 +155,12 @@ export class InspectionPanel implements vscode.Disposable {
     this.messageTokens = Math.min(20, this.messageTokens + elapsed * 0.02);
     this.lastMessageRefillAt = now;
     if (!this.firstAcknowledgement(raw)) {
-      if (this.messageTokens < 1) return;
+      if (this.messageTokens < 1) {
+        // The panel may now show what the host never got. A frame, at the
+        // ordinary rate, lets it see the difference and ask again.
+        this.update();
+        return;
+      }
       this.messageTokens -= 1;
     }
     const value = request(raw, this.generation);
