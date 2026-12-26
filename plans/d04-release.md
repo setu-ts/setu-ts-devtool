@@ -2,9 +2,10 @@
 
 Status: released on 2026-12-25 as the GitHub pre-release
 [`v0.0.1`](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.1).
-Version 0.0.2 repeats steps 5 and 6 with fixes to the panel (W1, W3, X1–X3,
-Y2, Y4 and Y5): candidate `0cdf619d` passes every row, and its independent
-review found nothing blocking. Where this plan
+Version 0.0.2 repeated steps 5 and 6 with fixes to the panel (W1, W3, X1–X3,
+Y2, Y4 and Y5): candidate `0cdf619d` passed every row, its independent review
+found nothing blocking, and it was released on 2026-12-26 as
+[`v0.0.2`](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.2). Where this plan
 names a `0.0.1` file, read the version in `package.json`.
 Rebased 2026-11-05 onto framework `0.12.0` and the merged
 D06 (Node applications); it was first written 2026-09-28 against `0.7.0` on JSR
@@ -816,7 +817,10 @@ a separate, explicitly authorized action.
    defect (W1 and W4 low; W2, W3, W5 and W6 informational; all open).
    With the maintainer's approval, `c5c7e276` was published on 2026-12-25 as the
    GitHub pre-release `v0.0.1`, tagged on `main` at `9d16a7e`; a rebuild there is
-   byte-identical.
+   byte-identical. Version 0.0.2 followed on 2026-12-26: PR 24 and PR 25 fixed
+   the panel, two earlier candidates (`501f5d8f`, `848acb7a`) were replaced
+   before publication, and `0cdf619d` was published as `v0.0.2`, tagged on
+   `main` at `44caaba`; a rebuild there is byte-identical.
 7. Update user documentation only to the support claims the evidence proves.
    Publication remains a separate explicitly authorized action. Done ahead of
    step 6, 2026-11-16 (maintainer's order, so the review covers the archive

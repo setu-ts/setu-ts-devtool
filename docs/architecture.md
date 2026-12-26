@@ -4,7 +4,7 @@ Design baseline, 2026-09-22. This document specifies the D01–D04 free preview;
 D01 foundation, D02 connection and D03 presentation are implemented with
 [local evidence](d02-validation.md) and [D03 validation](d03-validation.md).
 D02 and D03 have independent local-scope security reviews; D04 released the
-preview as `v0.0.1`, with its own [validation record](d04-validation.md). The
+preview as `v0.0.1` and then `v0.0.2`, with its own [validation record](d04-validation.md). The
 [roadmap](../ROADMAP.md) owns feature allocation, the
 [contract register](framework-compatibility.md) owns framework facts, and the
 [security model](security.md) owns threat cases and acceptance evidence.

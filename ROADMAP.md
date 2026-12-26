@@ -1,6 +1,6 @@
 # Devtool roadmap
 
-Status, updated 2026-12-25: D01–D03 are implemented and locally verified. D03b
+Status, updated 2026-12-26: D01–D03 are implemented and locally verified. D03b
 (the contract pin moved to framework `v0.10.0`, and session renewal) is
 implemented and independently reviewed. D06 (Node applications) is implemented
 and independently reviewed, and its contract pin moved to the framework
@@ -8,8 +8,9 @@ and independently reviewed, and its contract pin moved to the framework
 listener); it merged on 2026-11-04. D04 shipped the free
 preview on 2026-12-25 as the GitHub pre-release
 [`v0.0.1`](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.1).
-Version 0.0.2, with fixes to the panel, passes every installed row, and its
-independent review found nothing blocking; it is not yet published.
+Version 0.0.2, with fixes to the panel, followed on 2026-12-26 as
+[`v0.0.2`](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.2)
+after passing every installed row and an independent review.
 Its contract pin moved to framework `v0.12.0` (released 2026-11-07), then to
 `v0.14.1` (released 2026-12-24) before the release. The [milestone table](#milestones) is the status record; per-milestone evidence is linked from it.
 
@@ -44,7 +45,7 @@ The devtool consumes the framework's authenticated local diagnostics connector
   `scripts/framework-pin.json` since 2026-12-24. D01–D03 were qualified
   against `26aebd0e` (2026-09-27, M98a–g), D03b against `v0.10.0`, D06 against
   `v0.11.0`, and D04's first candidates against `v0.12.0`. Candidate
-  `c5c7e276` passes every installed row on this pin; its independent review of 2026-12-25 found nothing blocking, and it shipped as `v0.0.1`.
+  `c5c7e276` passes every installed row on this pin; its independent review of 2026-12-25 found nothing blocking, and it shipped as `v0.0.1`. So did `0cdf619d`, reviewed on 2026-12-26 and shipped as `v0.0.2`.
 - **Framework release `v0.8.0`** — tag at merge commit
   `6520e12e03118a9fc96f893a907aa7f6e3751e59` (2026-10-03). It contains the
   M98h–n observation families and M98o session renewal. D03b consumes M98o;
@@ -180,18 +181,18 @@ contexts must be refused explicitly.
 
 ## Milestones
 
-| ID   | State                               | Deliverable                                                    | Prerequisites                                                   | Canonical plan                      |
-| ---- | ----------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------- |
-| D01  | Implemented; locally verified       | Extension shell, trust gate, workspace discovery, fixtures, CI | None                                                            | [D01 plan](plans/d01-foundation.md) |
-| D02  | Implemented; independently reviewed | Explicit launch, pairing, bounded reader, teardown             | D01 + M98a–c + local compatibility evidence                     | [D02 plan](plans/d02-connection.md) |
-| D03  | Implemented; independently reviewed | Requests with their steps, composition, routes and startup     | D01 fixtures for parallel UI work; D02 for integration          | [D03 plan](plans/d03-inspection.md) |
-| D03b | Implemented; independently reviewed | Session renewal without relaunch                               | D02; contract pin moved to `v0.10.0` (contains M98o)            | [D03b plan](plans/d03b-renewal.md)  |
-| D04  | Released as `v0.0.1`, 2026-12-25    | Security/compatibility exercises, VSIX, free preview docs      | D01–D03b, D06; framework `0.14.1` released; pinned packages     | [D04 plan](plans/d04-release.md)    |
-| D06  | Implemented; independently reviewed | Node applications: npm project discovery, launch under `tsx`   | D02; framework M126 released; pin moved to that release         | [D06 plan](plans/d06-node.md)       |
-| D05  | Direction only                      | Health summary, generator/task UI                              | D04; separate plan                                              |                                     |
-| P01  | Direction only                      | Live analysis, multi-app workflows                             | D04; separate plan                                              |                                     |
-| P02  | Direction only                      | Retained investigations and comparisons                        | Persistence/export threat review; separate plan                 |                                     |
-| P03  | Direction only                      | Capability-specific inspectors                                 | Pin moved past M98n; contract register refreshed; separate plan |                                     |
+| ID   | State                                 | Deliverable                                                    | Prerequisites                                                   | Canonical plan                      |
+| ---- | ------------------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------- |
+| D01  | Implemented; locally verified         | Extension shell, trust gate, workspace discovery, fixtures, CI | None                                                            | [D01 plan](plans/d01-foundation.md) |
+| D02  | Implemented; independently reviewed   | Explicit launch, pairing, bounded reader, teardown             | D01 + M98a–c + local compatibility evidence                     | [D02 plan](plans/d02-connection.md) |
+| D03  | Implemented; independently reviewed   | Requests with their steps, composition, routes and startup     | D01 fixtures for parallel UI work; D02 for integration          | [D03 plan](plans/d03-inspection.md) |
+| D03b | Implemented; independently reviewed   | Session renewal without relaunch                               | D02; contract pin moved to `v0.10.0` (contains M98o)            | [D03b plan](plans/d03b-renewal.md)  |
+| D04  | Released; latest `v0.0.2`, 2026-12-26 | Security/compatibility exercises, VSIX, free preview docs      | D01–D03b, D06; framework `0.14.1` released; pinned packages     | [D04 plan](plans/d04-release.md)    |
+| D06  | Implemented; independently reviewed   | Node applications: npm project discovery, launch under `tsx`   | D02; framework M126 released; pin moved to that release         | [D06 plan](plans/d06-node.md)       |
+| D05  | Direction only                        | Health summary, generator/task UI                              | D04; separate plan                                              |                                     |
+| P01  | Direction only                        | Live analysis, multi-app workflows                             | D04; separate plan                                              |                                     |
+| P02  | Direction only                        | Retained investigations and comparisons                        | Persistence/export threat review; separate plan                 |                                     |
+| P03  | Direction only                        | Capability-specific inspectors                                 | Pin moved past M98n; contract register refreshed; separate plan |                                     |
 
 Evidence: [D01](docs/d01-validation.md), [D02](docs/d02-validation.md) and its
 [security review](docs/d02-security-review.md), [D03](docs/d03-validation.md)

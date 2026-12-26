@@ -4,13 +4,14 @@ The candidate, how it was built and audited, every installed run, and the
 S01–S18 ledger. The plan is [plans/d04-release.md](../plans/d04-release.md);
 the independent review is [d04-security-review.md](d04-security-review.md).
 
-**Version 0.0.2: reviewed, not yet released.** Candidate `0cdf619d` passes all
-26 rows, and the independent review of 2026-12-26 found it releasable for the
-stated scope. It replaces `848acb7a`, which was
-reviewed as releasable, to fix what that review and CodeRabbit's review of PR 25
-found. The released version is
+**Version 0.0.2: released on 2026-12-26** as
+[`v0.0.2`](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.2),
+candidate `0cdf619d`; see [Publication](#publication). It passes all 26 rows,
+and the independent review of 2026-12-26 found it releasable for the stated
+scope. It replaces `848acb7a`, which was reviewed as releasable, to fix what
+that review and CodeRabbit's review of PR 25 found. The version before it is
 [`v0.0.1`](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.1),
-candidate `c5c7e276`; see [Publication](#publication).
+candidate `c5c7e276`.
 
 ## Candidate
 
@@ -325,8 +326,8 @@ the capture's bookkeeping, the display model, the detail pane and the README
 differ from `848acb7a`. Over real records of the 0.14.1 kernel, replayed with
 losses, evictions and Clear, it marked a step wrongly as failed only in the
 documented case below. The reviewer ran a probe in both products and relied on
-this record for the 26 rows. The candidate is not published; that needs the
-maintainer's approval. Still open:
+this record for the 26 rows. The maintainer approved its
+publication. Still open:
 
 - **W4 (low, harness).** The checks that a reopened panel restores nothing can
   read it before it draws. The trusted records show that they did not; for the
@@ -342,11 +343,23 @@ maintainer's approval. Still open:
 
 ## Publication
 
+### `v0.0.2`
+
+With the maintainer's approval, `0cdf619d` was published on 2026-12-26 as the
+GitHub pre-release `v0.0.2`, tagged on `main` at `44caaba` after CI passed there.
+Nothing packaged changed between `1010f50` and that commit, and two clean
+rebuilds from it are byte-identical to the candidate. The published VSIX and
+checksum file, downloaded without signing in, pass `sha256sum -c` and match the
+candidate. In fresh profiles of Code - OSS and Cursor the download installs, and
+it replaces an installed `v0.0.1`; the installed copy was listed, not launched.
+Open VSX and the Marketplace remain separate, explicitly authorized actions.
+
+### `v0.0.1`
+
 With the maintainer's approval, `c5c7e276` was published on 2026-12-25 as the
 GitHub pre-release `v0.0.1`, tagged on `main` at `9d16a7e` after CI passed there.
 Nothing packaged changed between `0c9fcd4` and that commit, and two clean
 rebuilds from it are byte-identical to the candidate. The published VSIX and
 checksum file, downloaded without signing in, pass `sha256sum -c` and match the
 candidate. The download installs in Code - OSS and in Cursor with fresh
-profiles; the installed copy was listed, not launched. Open VSX and the
-Marketplace remain separate, explicitly authorized actions.
+profiles; the installed copy was listed, not launched.
