@@ -8,8 +8,8 @@ and independently reviewed, and its contract pin moved to the framework
 listener); it merged on 2026-11-04. D04 shipped the free
 preview on 2026-12-25 as the GitHub pre-release
 [`v0.0.1`](https://github.com/setu-ts/setu-ts-devtool/releases/tag/v0.0.1).
-Version 0.0.2, with fixes to the panel, passes every installed row; its
-independent review is pending, and it is not yet published.
+Version 0.0.2, with fixes to the panel, passes every installed row, and its
+independent review found nothing blocking; it is not yet published.
 Its contract pin moved to framework `v0.12.0` (released 2026-11-07), then to
 `v0.14.1` (released 2026-12-24) before the release. The [milestone table](#milestones) is the status record; per-milestone evidence is linked from it.
 

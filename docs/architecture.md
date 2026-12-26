@@ -319,11 +319,19 @@ cleared record ended: a request that began by then reads as unknown, cleared
 while running. The detail pane says when a request's steps may be missing, and
 why.
 
+These rules cover what is recorded before the request itself. A route handler
+always is, because the framework holds the request's record until the handler
+ends. Work that a middleware stopped waiting for can end later when it is
+another middleware, or a gRPC or WebSocket dispatch. Until that record arrives,
+and for good if it is lost, the pane does not say that it is missing, and such
+an RPC reads as "did not reach a handler".
+
 The framework reports every step as a direct child of its request; nesting is
 read from the inclusive intervals and is a display aid, not a reported fact. The
 innermost failed step reads as the one that failed. The failed steps directly
-around it passed its error on; beyond a step that did not fail, a further failure
-is another one. A middleware reads as a possible cause instead when a failed step
+around it read as passing its error on, also when one caught it and threw
+another, as the framework records only that both failed; beyond a step that did
+not fail, a further failure is another one. A middleware reads as a possible cause instead when a failed step
 inside it may be missing, by the rules above. A held handler does not settle
 that, because it can outlive a step that gave up waiting for it. The framework
 does not record an error thrown between two steps, such as by a route group's

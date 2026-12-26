@@ -308,6 +308,19 @@ test("a failed middleware is blamed only when no failed step inside it can be mi
     ["m1", "unsure"],
     ["r1", "ok"],
   ]);
+  // Nor does it when the record was lost.
+  const heldLossy = new Application()
+    .event(step("r1", 1020, 1030, false), 1)
+    .event(step("m1", 1005, 1090))
+    .event(ends);
+  assert.deepEqual(results(heldLossy), {
+    results: [
+      ["m1", "unsure"],
+      ["r1", "ok"],
+    ],
+    cleared: false,
+    lost: true,
+  });
   // A handler has no steps inside it, so it answers for itself.
   const handler = new Application()
     .event(step("r1", 1020, 1030), 1)

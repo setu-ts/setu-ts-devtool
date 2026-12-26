@@ -1893,3 +1893,175 @@ Not part of the review. The reviewer's text above is unchanged.
   had raised Y2 on PR 25, so candidate `0cdf619d` replaces `848acb7a` and needs a
   renewed review.
 - **The process.** The validation record now carries the reviewer's finding.
+
+## Candidate `0cdf619d`: re-review, 2026-12-26
+
+### Decision
+
+**Releasable for the stated scope**: the D04 free preview, version 0.0.2, for Setu-TS 0.14.1 on Linux, on Code - OSS 1.138.0 and Cursor 3.33.38 in `--classic` mode.
+
+- No finding blocks the archive, and none needs a new candidate.
+- Y1, Y2, Y3 and Y5 are resolved. So is the first case of Y4; the documented limit for its second case is accurate.
+- Z1 is low: a step that outlives its request can still be misreported. Z2 (two stale durations in the record) and Z3 (test gaps) are informational.
+
+Reviewer: a separate review agent that did not write this change. It edited no tracked file and made no commit, push, comment or other external action.
+
+### Revision audited
+
+- Branch `feat/d04-v0-0-2` at `d628c5e`, reviewed over `f314f7a..d628c5e`.
+- Candidate `0cdf619d947a4c3dfd25619f7aec54be329f6d99f1ae1e47e78c7eb35801171e`, built from `1010f50`. The one later commit changes four documents.
+- Packaged source changed: `src/model/capture.ts`, `src/model/presentation.ts`, `webview/detail.ts`, `webview/style.css` and `README.md`. Launch, session, diagnostics, discovery, editor, panel and message-validation code did not.
+- Of the nine archive entries, only `extension.cjs`, `webview/main.js`, `webview/style.css` and `readme.md` differ from `848acb7a`. For the unchanged parts I rely on the earlier reviews.
+
+### What the reviewer ran
+
+Everything here is my own run unless it says otherwise.
+
+**Rebuild and audit.** Fresh `git archive` extractions of `1010f50` and `d628c5e`, checked against git's own blobs and built with `replicaBuild`, both give the candidate byte for byte. The auditor reports no failure on the candidate or on my rebuild, so it accepts the new README text.
+
+**Gates**
+
+| Gate                    | Result                                                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`, `format:check` | pass                                                                                                                                     |
+| `test:coverage`         | 164/164; every `src` file at least 90% on branch, function and line (lowest: `extension.ts` branches 90.0, `launcher.ts` functions 90.9) |
+| `test:release-unit`     | 197/197                                                                                                                                  |
+| `check:d04-evidence`    | "releasable: 26 pass, 0 fail, 0 open", on the author's records                                                                           |
+
+The first three rows ran in my extraction of `d628c5e`, the last in the worktree.
+
+**The framework's behaviour.** I ran 12,000 random requests on the published kernel 0.14.1 and read out all 46,972 records. The requests mixed middleware that times out, catches, rethrows or throws its own error, slow handlers, route groups and failing selectors.
+
+| Assumption                                              | Result                                                                            |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Sequence numbers have no gaps                           | holds                                                                             |
+| End times never go backwards                            | holds                                                                             |
+| Untimed records come only before the clock is available | holds here; by reading, a clock that fails later would also leave records untimed |
+| A route handler's record comes before its request's     | holds: the kernel makes the request's record wait for the handler                 |
+| A middleware's record comes before its request's        | **does not hold**: 2,643 came later, after an outer step stopped waiting (Z1)     |
+
+By reading the source: `lost` is counted only at the start of a batch, the cursor never goes back, a closed ring returns no records and no loss, and a failed start that is retried keeps numbering upwards.
+
+**Random model.** I replayed those real records through a simulated ring with random polling, in-flight reads, Clear, eviction by count and by bytes, and new sessions. Each projection was compared with what the application really did. The eviction limit was lowered to 50 and 300 in two of the variants. The totals count a request once per projection.
+
+| Result over 846,372 projected requests                           | Count   |
+| ---------------------------------------------------------------- | ------- |
+| "Failed" on the step that threw the error                        | 279,489 |
+| "Failed" on another step, although the framework recorded enough | 0       |
+| "Failed" on the middleware around a throwing selector (Y4)       | 12,138  |
+| "Did not reach a handler" although a route handler ran           | 0       |
+| A step missing from before the request's record, with no note    | 0       |
+| The loss note although nothing was lost since Clear              | 0       |
+| A late step missing, with no note (Z1)                           | 746     |
+
+- **Doubt goes away.** A request that begins after the first record following a loss is not in doubt. The one exception is records that the application itself dropped, as documented.
+- **The loss note is slightly broad.** In 0.8% of its appearances, no record was lost while that request ran. This is the safe direction.
+- **Control.** The source of `848acb7a` gives 25 wrong "failed" labels in the variant with a 50-record limit.
+
+**Directed cases** on the same kernel, eight with route handlers and one with a stand-in gRPC service: the results are under Y4 and Z1.
+
+**Cost.** With 4,096 records held, a projection takes about 0.27 ms, up from 0.18 ms. The panel draws at most two frames a second, so this has no practical effect. The new map lives only during a projection, and no stated bound changes.
+
+**The detail pane** (the archive's own page in headless Chromium)
+
+- Seven combinations of width (320 to 1,600 px) and font size (13 to 30 px), 13 nested steps and hostile labels.
+- All text stayed text: no element was created, no script ran and nothing was requested.
+- No result line was cut off, no rows overlapped, and the pane did not scroll sideways.
+
+**Installed windows** (my own probe; no evidence rows)
+
+| Probe                                                | Code - OSS                          | Cursor |
+| ---------------------------------------------------- | ----------------------------------- | ------ |
+| Handler throws, Clear while the request runs         | "possible cause" in full, with note | same   |
+| Slow failing request while thousands of others run   | handler "failed", with loss note    | same   |
+| The same request again after the loss, without Clear | handler "failed", no note           | same   |
+| Stop                                                 | "No application is connected"       | same   |
+
+- The footer counted 133,434 lost records in Code - OSS and 83,306 in Cursor. This is the first installed run that shows the loss note.
+- In both products the failing handler's own record survived the loss. "Possible cause" after a loss therefore rests on the model, the unit tests and Chromium.
+
+**Mutation checks.** 45 single-defect mutants of the changed code: 40 fail the tests, 5 survive (Z3).
+
+**Isolation.** The fingerprint of the five real editor folders (424,210 entries) is identical before and after. No process of mine remains and the fixed ports are free. I ran no evidence rows, and `evidence` is identical to `evidence-0cdf619d` (`diff -rq`).
+
+### Status of Y1 to Y5
+
+- **Y1: resolved.** The figures it listed are now this candidate's. Two durations next to them are not (Z2).
+- **Y2: resolved** in the model and in both products.
+- **Y3: closed.** The mutant that survived before now fails a test.
+- **Y4, first case: resolved.** On the real kernel, an outer middleware that throws after an inner one recovered now reads "failed". Before, it had no mark.
+- **Y4, second case: the documented limit is accurate.** With a throwing selector, and with an undeclared group key, the innermost middleware around it reads "failed".
+- **Y5: resolved** at every width tested and in both products.
+
+**Is the rule for passed-on errors right in all nestings?** Yes, as far as the records allow. Two limits remain:
+
+- A middleware that catches an error and throws a different one reads as having passed it on. The framework records only that both failed. `docs/architecture.md` states this passing on as a fact; one sentence there would help.
+- The nesting could be misread if a step and the one inside it began at exactly the same clock reading and the inner one outlived the outer. I could provoke this only by rounding the times. Two million consecutive readings in Node and in Deno gave no equal pair.
+
+### Findings
+
+**Z1 (low; S18): a step that ends after its request can be missing without a note, and an RPC can read "Did not reach a handler".**
+
+- **Where:** `src/model/presentation.ts:219-220` and `:256-262`; `docs/architecture.md:313`. The rule is that only what is numbered before a request's record can be missing. That is true of route handlers, but not of middleware or of gRPC and WebSocket dispatch.
+- **RPC scenario:** a global middleware stops waiting after 20 ms and the RPC takes 60 ms. The request reads "Did not reach a handler" until the RPC ends, then corrects itself. If the RPC's record is lost, the false statement stays, without a note in the pane. `848acb7a` said "unknown" in that last case.
+- **Middleware scenario:** a handler fails, an inner middleware catches the error and runs a slow fallback, and an outer one times out. If the inner record is lost, the outer middleware has no mark although its timeout ended the request, and the pane has no note.
+- **Evidence:** both reproduced on the real kernel, with the record removed afterwards. The RPC case used a stand-in gRPC service. WebSocket dispatch goes through the same code, but I did not run it.
+- **Effect:** small. It needs a middleware that gives up waiting, and for the lasting form also a lost record. The footer still counts the loss.
+- **Proposed fix:** state the limit in `docs/architecture.md` now. A lasting fix belongs in the framework, which could make the request's record wait for this work as it does for route handlers. Doubting every request before a gap would bring Y2 back.
+
+**Z2 (informational; S17; documentation): two durations in the egress row are from an earlier candidate.**
+
+- **Where:** `docs/d04-validation.md:235`: "in about 20 s" and "in about 102 s".
+- **Evidence:** this candidate's records span 22.6 and 22.4 s on Code - OSS, and 106.3 and 105.6 s on Cursor. The stated values match `501f5d8f` (20.2 and 20.7 s; 102.3 and 102.3 s).
+- **Proposed fix:** write 22 s and 106 s.
+
+**Z3 (informational; test gaps): five mutants survive.**
+
+- A held handler settles the doubt about lost records (`presentation.ts`, `unsure`). Only the Clear half of that rule is tested.
+- The loss note appears only when no handler is held.
+- The loss note also appears for Clear alone.
+- The result line loses its colour.
+- The result line loses its indent.
+
+**Proposed fix:** extend the "held handler" test with a lost record and check `lost` there; assert that the loss note is absent after Clear alone, and the result line's class.
+
+### The evidence and `docs/d04-validation.md`
+
+- All 24 desktop and web records name this candidate and `1010f50`. The two preparation refusals name the framework commit, as the document explains.
+- Apart from Z2, every measured figure I compared agrees with the records:
+  - stress: latency, memory, losses, evictions, clipped counts, frames and the longest gap
+  - egress: connections (38 and 38; 341 and 343) and proxy connections (1 and 25) with their hosts
+  - processes: 3, 4, 7 and 9 on both products, 7 and 9 in the crash rows, and 19 Cursor editor processes per run
+  - the restricted row's 6 accesses on each product
+  - 148 files, 164 and 197 tests, 424,210 fingerprint entries, and 2.4 s for Cursor's JSON server
+- **The simulation claim.** Three runs of the author's simulation (72,051 requests) gave no wrong "failed". The source before X1 gave 771 in one run. I found no log for the figure of 108,000.
+- **README.** The releases page lists `v0.0.1` with its own instructions, as the new text says.
+
+### What could not be verified
+
+- **Relied on the author's records:** all 26 rows. I repeated none, because the code they exercise is unchanged apart from the model and the detail pane.
+- **Not tested:** Microsoft VS Code, remote windows, Windows, macOS, Cursor's Agents window, and a real gRPC or WebSocket service.
+- **Not repeated:** the older open findings.
+
+### Reviewer's files
+
+All under `.tmp/review-0cdf619d/`:
+
+- builds: `repro-1010/`, `repro-head/` and their `.json` files; archive contents, source copies and real records in `x/`
+- scripts: `scripts/`, with `gen.mjs` (real records), `replay.ts` (random model), `directed.mjs`, `render.mjs`, `mutants.mjs`, `bench.ts` and `editor-probe.mjs`
+- logs: `logs/`, with `gates.txt`, `replay-*.log`, `directed-*.log`, `mutants.log`, `figures*.log`, `audit.log`, `render.log`, `bench.log` and `probe-*.log`
+- screenshots: `shots/`
+- isolation: `home-before.txt`, `home-after.txt`
+
+### Author's response, 2026-12-26
+
+Not part of the review. The reviewer's text above is unchanged.
+
+- **Z1, documented** in `docs/architecture.md`, with the limit for an error that
+  a middleware replaces. The lasting fix belongs in the framework.
+- **Z2, corrected.**
+- **Z3, closed.** Each of the five variants now fails a test. That changes
+  nothing packaged.
+- **The figure of 108,000** is the sum of three runs of 6,000 rounds, seeds 1, 7
+  and 42. Repeated with the same result, they are now logged in
+  `.tmp/run-0cdf619d/logs/simulation.log`.

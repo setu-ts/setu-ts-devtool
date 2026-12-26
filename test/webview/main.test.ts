@@ -311,6 +311,10 @@ test("the pane says when lost records leave a request's steps in doubt", () => {
     "logging, possible cause",
   ]);
   assert.match(only(".pane").textContent, /Records were lost while/);
+  // The result has the bar's tone and its step's indent.
+  const result = only(".pane").find(".step-result")[0];
+  assert.equal(result?.className, "step-result warn");
+  assert.equal(result?.style.paddingLeft, "10px");
   rows()[0]?.fire("click");
   host.send();
   assert.deepEqual(steps(only(".pane")), ["Request", "logging, failed"]);
@@ -339,6 +343,25 @@ test("the pane says that steps may be missing although the handler is held", () 
   rows()[0]?.fire("click");
   host.send();
   assert.match(only(".pane").textContent, /GET \/orders.*ended before Clear/s);
+  assert.doesNotMatch(only(".pane").textContent, /Records were lost/);
+  // The same holds for a loss.
+  application.event(
+    {
+      parentOperationId: "op2",
+      kind: "handler",
+      stage: "handler",
+      nodeId: "r1",
+      atMs: 21,
+      durationMs: 3,
+    },
+    1,
+  );
+  application.event({ operationId: "op2", atMs: 20, durationMs: 9 });
+  host.show(application.capture);
+  rows()[0]?.fire("click");
+  host.send();
+  assert.match(only(".pane").textContent, /GET \/orders.*Records were lost/s);
+  assert.doesNotMatch(only(".pane").textContent, /Clear/);
 });
 
 test("rows keep their elements, so focus and position survive new frames", () => {
