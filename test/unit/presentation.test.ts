@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { DiagnosticsEvent } from "@setu-ts/common";
 import { Capture } from "../../src/model/capture";
 import { requestRoute } from "../../src/model/names";
 import { presentation } from "../../src/model/presentation";
@@ -106,6 +107,20 @@ test("a request running at Clear does not claim to have missed its handler", () 
   lossy.event({ operationId: "op1", atMs: 1000, durationMs: 50 });
   assert.equal(presentation(lossy.capture).quality.frameworkLost, 0);
   assert.deepEqual(reached(lossy), [["op1", cleared]]);
+  // A request that began as the last cleared record ended may overlap it.
+  const edge = new Application().event(handler("op1"));
+  edge.capture.clear();
+  edge.event({ operationId: "op2", atMs: 1020, durationMs: 1 });
+  assert.deepEqual(reached(edge), [["op2", cleared]]);
+  // So may one without a time.
+  edge.event({ operationId: "op3", atMs: null, durationMs: null });
+  assert.deepEqual(reached(edge)[0], ["op3", cleared]);
+  // Records lost after Clear may be the missing step as well.
+  edge.event({ operationId: "op4", atMs: 1000, durationMs: 50 }, 1);
+  assert.equal(presentation(edge.capture).requests[0]?.reached, "unknown");
+  // A request that began after the loss lost nothing.
+  edge.event({ operationId: "op5", atMs: 1051, durationMs: 5 });
+  assert.equal(presentation(edge.capture).requests[0]?.reached, "none");
   // The handler step itself is proof, whatever was cleared before it.
   const proof = new Application().event({ atMs: 1005, durationMs: 1 });
   proof.capture.clear();
@@ -120,6 +135,49 @@ test("a request whose steps were lost does not claim to have missed its handler"
   const model = presentation(capture);
   assert.equal(model.requests[0]?.reached, "unknown");
   assert.equal(model.quality.frameworkLost, 3);
+  // One that ended before the loss, or began after it, lost nothing.
+  const app = new Application()
+    .event({ operationId: "op1", atMs: 10, durationMs: 5 })
+    .event({ operationId: "op2", atMs: 12, durationMs: 9 }, 2)
+    .event({ operationId: "op3", atMs: 21, durationMs: 9 })
+    .event({ operationId: "op4", atMs: 22, durationMs: 9 });
+  const reached = () =>
+    presentation(app.capture).requests.map((r) => [r.operationId, r.reached]);
+  assert.deepEqual(reached(), [
+    ["op4", "none"],
+    ["op3", "unknown"],
+    ["op2", "unknown"],
+    ["op1", "none"],
+  ]);
+  // Lost ahead of the first record held, before and after Clear. A record
+  // without a time does not say when the loss ended; the next one does.
+  const { capture: first } = new Application()
+    .event({ kind: "lifecycle", stage: "init", atMs: null }, 1)
+    .event({ operationId: "op1", atMs: 5, durationMs: 1 })
+    .event({ operationId: "op2", atMs: 7, durationMs: 1 });
+  assert.deepEqual(
+    presentation(first).requests.map((r) => r.reached),
+    ["none", "unknown"],
+  );
+  app.capture.clear();
+  app.event({ operationId: "op5", atMs: 40, durationMs: 5 });
+  assert.deepEqual(reached(), [["op5", "none"]]);
+  app.capture.clear();
+  app.event({ operationId: "op6", atMs: 50, durationMs: 5 }, 1);
+  assert.deepEqual(reached(), [["op6", "unknown"]]);
+  // Evicted records are known: only requests that began by the last one's end
+  // may lack steps.
+  const full = new Application().event({ atMs: 1, durationMs: 9 });
+  for (let i = 0; i < 4095; i++) full.event({ atMs: 10, durationMs: 1 });
+  full.event({ operationId: "last", atMs: 11, durationMs: 1 });
+  const { requests, quality } = presentation(full.capture);
+  assert.equal(quality.hostEvicted, 1);
+  assert.equal(requests[0]?.reached, "none");
+  assert.equal(requests[1]?.reached, "unknown");
+  // What the application dropped itself could belong to any request.
+  const dropped = new Application(undefined, undefined, { droppedEvents: 1 });
+  dropped.event({ operationId: "op1", atMs: 5000 });
+  assert.equal(presentation(dropped.capture).requests[0]?.reached, "unknown");
   // Steps still waiting for their request are counted, not shown.
   const { capture: open } = new Application()
     .event({ parentOperationId: "op9", kind: "handler", stage: "handler" })
@@ -150,6 +208,171 @@ test("a selected request nests its steps by time and marks the one that failed",
   const hidden = presentation(app.capture, { filter: "nothing" }, "e4");
   assert.equal(hidden.requests.length, 0);
   assert.equal(hidden.detail?.kind, "request");
+});
+
+test("a failed middleware is blamed only when no failed step inside it can be missing", () => {
+  const results = (app: Application) => {
+    const model = presentation(
+      app.capture,
+      {},
+      `e${app.capture.events.at(-1)!.sequence}`,
+    );
+    assert.equal(model.detail?.kind, "request");
+    return {
+      results: model.detail.steps.map((s) => [s.nodeId, s.result]),
+      cleared: model.detail.cleared,
+      lost: model.detail.lost,
+    };
+  };
+  const step = (
+    nodeId: string,
+    atMs: number,
+    end: number,
+    failed = true,
+  ): Partial<DiagnosticsEvent> => ({
+    parentOperationId: "op1",
+    kind: nodeId.startsWith("r") ? "handler" : "middleware",
+    stage: nodeId.startsWith("r") ? "handler" : "global",
+    nodeId,
+    outcome: failed ? "error" : "ok",
+    atMs,
+    durationMs: end - atMs,
+  });
+  const root = { operationId: "op1", outcome: "error" as const, atMs: 1000 };
+  const ends = { ...root, durationMs: 100 };
+  // The handler threw and was cleared; both middleware passed its error on.
+  const thrown = new Application().event(step("r1", 1020, 1030));
+  thrown.capture.clear();
+  thrown
+    .event(step("m2", 1010, 1080))
+    .event(step("m1", 1005, 1090))
+    .event(ends);
+  assert.deepEqual(results(thrown), {
+    results: [
+      ["m1", "error"],
+      ["m2", "unsure"],
+    ],
+    cleared: true,
+    lost: false,
+  });
+  // Lost records leave the same doubt.
+  const lossy = new Application().event(step("m1", 1005, 1090), 1).event(ends);
+  assert.deepEqual(results(lossy), {
+    results: [["m1", "unsure"]],
+    cleared: false,
+    lost: true,
+  });
+  // Not about a request that began after them, nor about a middleware that did.
+  lossy.event(step("m1", 1105, 1190)).event({ ...ends, atMs: 1100 });
+  const op1 = { ...step("m1", 2005, 2090), parentOperationId: "op2" };
+  lossy.event(op1).event({ ...ends, operationId: "op2", atMs: 2000 });
+  assert.deepEqual(results(lossy), {
+    results: [["m1", "raised"]],
+    cleared: false,
+    lost: false,
+  });
+  const during = new Application()
+    .event({ atMs: 1002, durationMs: 1 }, 1)
+    .event(step("m1", 1005, 1090))
+    .event(ends);
+  assert.deepEqual(results(during), {
+    results: [["m1", "raised"]],
+    cleared: false,
+    lost: true,
+  });
+  // With every record held, the middleware raised it.
+  const whole = new Application().event(step("m1", 1005, 1090)).event(ends);
+  assert.deepEqual(results(whole), {
+    results: [["m1", "raised"]],
+    cleared: false,
+    lost: false,
+  });
+  // So did one that began after the last cleared record ended.
+  const later = new Application().event({ atMs: 1001, durationMs: 1 });
+  later.capture.clear();
+  later.event(step("m1", 1005, 1090)).event(ends);
+  assert.deepEqual(results(later), {
+    results: [["m1", "raised"]],
+    cleared: true,
+    lost: false,
+  });
+  // A held handler proves nothing: a step that gave up waiting for it may have
+  // failed first, and been cleared.
+  const held = new Application().event({ atMs: 1006, durationMs: 1 });
+  held.capture.clear();
+  held
+    .event(step("r1", 1020, 1030, false))
+    .event(step("m1", 1005, 1090))
+    .event(ends);
+  assert.deepEqual(results(held).results, [
+    ["m1", "unsure"],
+    ["r1", "ok"],
+  ]);
+  // Nor does it when the record was lost.
+  const heldLossy = new Application()
+    .event(step("r1", 1020, 1030, false), 1)
+    .event(step("m1", 1005, 1090))
+    .event(ends);
+  assert.deepEqual(results(heldLossy), {
+    results: [
+      ["m1", "unsure"],
+      ["r1", "ok"],
+    ],
+    cleared: false,
+    lost: true,
+  });
+  // A handler has no steps inside it, so it answers for itself.
+  const handler = new Application()
+    .event(step("r1", 1020, 1030), 1)
+    .event(ends);
+  assert.deepEqual(results(handler).results, [["r1", "raised"]]);
+});
+
+test("a step that handled an error ends its way out, so a later failure is its own", () => {
+  const { capture } = new Application()
+    .event({
+      parentOperationId: "op1",
+      kind: "handler",
+      stage: "handler",
+      nodeId: "r1",
+      outcome: "error",
+      atMs: 1003,
+      durationMs: 1,
+    })
+    .event({
+      parentOperationId: "op1",
+      kind: "middleware",
+      stage: "global",
+      nodeId: "m2",
+      atMs: 1002,
+      durationMs: 5,
+    })
+    .event({
+      parentOperationId: "op1",
+      kind: "middleware",
+      stage: "global",
+      nodeId: "m1",
+      outcome: "error",
+      atMs: 1001,
+      durationMs: 9,
+    })
+    .event({
+      operationId: "op1",
+      outcome: "error",
+      atMs: 1000,
+      durationMs: 20,
+    });
+  assert.deepEqual(
+    steps(presentation(capture, {}, "e4").detail).map((s) => [
+      s.nodeId,
+      s.result,
+    ]),
+    [
+      ["m1", "raised"],
+      ["m2", "ok"],
+      ["r1", "raised"],
+    ],
+  );
 });
 
 test("steps that follow each other are siblings, even when they start together", () => {

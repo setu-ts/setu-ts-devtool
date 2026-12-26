@@ -53,7 +53,7 @@ export const MANIFEST_KEYS = [
  */
 export const EPOCH = new Date(1980, 0, 1, 0, 0, 0, 0);
 export const MODE = 0o100644;
-export const CANONICAL = ".tmp/release/d04/setu-ts-devtool-0.0.1.vsix";
+export const CANONICAL = ".tmp/release/d04/setu-ts-devtool-0.0.2.vsix";
 export const PUBLISHED_PROVENANCE = ".tmp/framework-published/provenance.json";
 /** Bounds on what canonicalization reads back from VSCE's archive. */
 const MAX_ENTRIES = 64;

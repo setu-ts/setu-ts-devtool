@@ -282,7 +282,7 @@ function checkManifests(files, failures) {
   };
   expect("publisher", manifest.publisher, "setu-ts");
   expect("name", manifest.name, "setu-ts-devtool");
-  expect("version", manifest.version, "0.0.1");
+  expect("version", manifest.version, "0.0.2");
   expect("preview", manifest.preview, true);
   expect("engines.vscode", manifest.engines?.vscode, "^1.138.0");
   expect("main", manifest.main, "./dist/extension.cjs");
@@ -312,7 +312,7 @@ function checkManifests(files, failures) {
   };
   expect("manifest identity", identity, {
     Id: "setu-ts-devtool",
-    Version: "0.0.1",
+    Version: "0.0.2",
     Publisher: "setu-ts",
   });
   if (

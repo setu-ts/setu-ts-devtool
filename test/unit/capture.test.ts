@@ -79,6 +79,41 @@ test("capture bounds retention, accounts gaps, Clear preserves cursor and drops 
   assert.equal(store.clearedAtMs, null);
   assert.equal(store.snapshot, undefined);
 });
+test("capture keeps what it dropped itself apart from what was lost", () => {
+  const at = (sequence: number, atMs: number | null) => ({
+    ...event,
+    sequence,
+    atMs,
+    durationMs: atMs === null ? null : 0.5,
+  });
+  const store = new Capture();
+  store.append(batch([at(3, 1), at(4, 2)], 0), 0);
+  // The two before them were lost, not dropped here.
+  assert.equal(store.droppedThrough, 0);
+  assert.equal(store.evictedAtMs, null);
+  store.clear();
+  assert.equal(store.droppedThrough, 4);
+  store.append(batch([at(5, 3)], 4), store.revision - 1);
+  assert.equal(store.droppedThrough, 5);
+  store.reset();
+  assert.equal(store.droppedThrough, 0);
+  // An untimed record precedes every timed one, and says nothing.
+  store.append(
+    batch([
+      at(1, null),
+      ...Array.from({ length: 4096 }, (_, i) => at(i + 2, i)),
+    ]),
+    store.revision,
+  );
+  assert.equal(store.droppedThrough, 1);
+  assert.equal(store.evictedAtMs, null);
+  store.append(batch([at(4098, 5000), at(4099, 5001)], 4097), store.revision);
+  assert.equal(store.droppedThrough, 3);
+  assert.equal(store.evictedAtMs, 1.5);
+  store.clear();
+  assert.equal(store.droppedThrough, 4099);
+  assert.equal(store.evictedAtMs, null);
+});
 test("allowlisted projections own frozen copies and enforce the adapter identity/budgets", () => {
   const full: DiagnosticsSnapshot = {
     ...snapshot,

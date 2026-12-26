@@ -306,12 +306,36 @@ page clipping separately. Counter discontinuity is unknown/reset, not a negative
 loss. Requests are joined to their steps from the retained records on each
 projection, one level deep, so there is no index to prune and no cycle to
 follow. Steps whose request has not arrived are counted as unfinished. A request
-without a handler step reads as "did not reach a handler" only when nothing was
-lost, and as unknown otherwise. Clear is not counted as a loss, but the capture
-keeps the time at which the last cleared record ended: a request that began by
-then reads as unknown, cleared while running. The framework reports every step
-as a direct child of its request; nesting is read from the inclusive intervals
-and is a display aid, not a reported fact. Durations stay inclusive, nullable timings
+without a handler step reads as "did not reach a handler" only when none of its
+steps can be missing, and as unknown otherwise. The application numbers its
+records without gaps, in the order in which they end, so a gap shows where
+records were lost, and the first record after it ended after all of them. A
+request may lack a lost step only when the gap comes before its own record and
+the request began before that first record ended. Evictions follow the same rule
+with the end of the last evicted record. Records that the application itself
+dropped have no place in the numbers, so they leave every request in doubt.
+Clear is not counted as a loss, but the capture keeps the time at which the last
+cleared record ended: a request that began by then reads as unknown, cleared
+while running. The detail pane says when a request's steps may be missing, and
+why.
+
+These rules cover what is recorded before the request itself. A route handler
+always is, because the framework holds the request's record until the handler
+ends. Work that a middleware stopped waiting for can end later when it is
+another middleware, or a gRPC or WebSocket dispatch. Until that record arrives,
+and for good if it is lost, the pane does not say that it is missing, and such
+an RPC reads as "did not reach a handler".
+
+The framework reports every step as a direct child of its request; nesting is
+read from the inclusive intervals and is a display aid, not a reported fact. The
+innermost failed step reads as the one that failed. The failed steps directly
+around it read as passing its error on, also when one caught it and threw
+another, as the framework records only that both failed; beyond a step that did
+not fail, a further failure is another one. A middleware reads as a possible cause instead when a failed step
+inside it may be missing, by the rules above. A held handler does not settle
+that, because it can outlive a step that gave up waiting for it. The framework
+does not record an error thrown between two steps, such as by a route group's
+middleware selector: the middleware around it reads as the one that failed. Durations stay inclusive, nullable timings
 stay unknown, and streaming response production is not full stream time.
 
 ## Presentation protocol
@@ -333,8 +357,8 @@ register a generic command executor or file-reader bridge.
 The host drops a message over the budget unread, and answers the drop with a
 frame at the ordinary rate. Every frame names the filter it applied. When that
 is not the filter last asked for, the panel asks again, once per frame, so the
-list cannot stay filtered under an empty box. A dropped Clear, Stop or
-selection is not repeated.
+list cannot stay filtered under an empty box. A dropped Clear, Stop, selection
+or page change is not repeated.
 
 Host frames contain connection/app state, paged display records, capture-quality
 counts and fixed errors. Exclude session ID/key, absolute paths, environment,
@@ -346,7 +370,10 @@ stalled view cannot keep presenting an old capture as current.
 Use a fixed HTML shell, bundled script/style assets, a restrictive CSP and text
 nodes for all labels. Keep the VS Code bridge private, disable command URIs,
 allow local resources only from packaged assets, and do not retain hidden
-webview contexts or persist webview state. These mechanisms are documented in
+webview contexts or persist webview state. A page shown again starts over: its
+ready message always gets a frame, even when nothing has changed, and a frame
+the hidden page had not acknowledged does not count against the panel. These
+mechanisms are documented in
 the [webview guide](https://code.visualstudio.com/api/extension-guides/webview);
 the exact message and resource budgets above are our design.
 

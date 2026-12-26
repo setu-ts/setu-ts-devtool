@@ -22,11 +22,13 @@ function bar(
   start: number | null,
   length: number | null,
   total: number,
+  result = "",
 ): HTMLElement {
   const row = el("div", "step");
   const label = el("span", "step-name", name);
   label.title = name;
-  label.style.paddingLeft = `${Math.min(depth, 8) * 10}px`;
+  const indent = `${Math.min(depth, 8) * 10}px`;
+  label.style.paddingLeft = indent;
   const lane = el("div", "lane");
   if (start !== null && length !== null) {
     const fill = el("i", tone);
@@ -36,6 +38,12 @@ function bar(
     lane.append(fill);
   }
   row.append(label, lane, el("span", "number", duration(length)));
+  // On a line of its own: a long name must not cut off how the step ended.
+  if (result) {
+    const note = el("span", `step-result ${tone}`, result);
+    note.style.paddingLeft = indent;
+    row.append(note);
+  }
   return row;
 }
 
@@ -54,7 +62,7 @@ export function statusTone(status: number | null, failed: boolean): string {
 
 function tone(step: DisplayStep): string {
   if (step.result === "raised") return "bad";
-  if (step.result === "stopped") return "warn";
+  if (step.result === "stopped" || step.result === "unsure") return "warn";
   return step.stage === "global" || step.stage === "route"
     ? "middleware"
     : "handler";
@@ -89,17 +97,17 @@ export function detail(
       summary,
       el("h3", "", "Where the time went"),
       bar("Request", 0, "request", 0, request.durationMs, total),
-      ...steps.map((step) => {
-        const note = RESULTS[step.result];
-        return bar(
-          note ? `${stepName(step)}, ${note}` : stepName(step),
+      ...steps.map((step) =>
+        bar(
+          stepName(step),
           step.depth + 1,
           tone(step),
           step.offsetMs,
           step.durationMs,
           total,
-        );
-      }),
+          RESULTS[step.result],
+        ),
+      ),
       el(
         "p",
         "muted note",
@@ -110,7 +118,15 @@ export function detail(
             : "No steps are held for this request.",
       ),
     ];
-    if (request.reached === "cleared")
+    if (value.lost)
+      result.push(
+        el(
+          "p",
+          "muted note",
+          "Records were lost while this request ran, so steps may be missing.",
+        ),
+      );
+    if (value.cleared)
       result.push(
         el(
           "p",

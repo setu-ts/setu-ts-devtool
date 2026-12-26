@@ -72,7 +72,7 @@ full sequence and its evidence are in [the D04 plan](../plans/d04-release.md):
 npm run prepare:published-framework
 npm run test:release-unit
 npm run package:vsix
-npm run audit:vsix -- .tmp/release/d04/setu-ts-devtool-0.0.1.vsix
+npm run audit:vsix -- .tmp/release/d04/setu-ts-devtool-0.0.2.vsix
 npm run test:reproducible-vsix -- ../path-to-clean-pinned-framework
 SETU_TEST_EDITOR=/usr/bin/code-oss npm run test:host:vsix -- \
   --product code-oss --all-local-contexts

@@ -400,8 +400,8 @@ test("package.json, vsixmanifest and content types", async () => {
       ),
     );
   await fails(
-    await json((m) => ({ ...m, version: "0.0.2" })),
-    /version is "0\.0\.2"/,
+    await json((m) => ({ ...m, version: "9.9.9" })),
+    /version is "9\.9\.9"/,
   );
   await fails(await json((m) => ({ ...m, scripts: {} })), /carries scripts/);
   await fails(await json((m) => ({ ...m, capabilities: {} })), /capabilities/);
@@ -423,7 +423,7 @@ test("package.json, vsixmanifest and content types", async () => {
     );
   const xml = (from, to) =>
     canonical(edit("extension.vsixmanifest", (old) => old.replace(from, to)));
-  await fails(await xml('Version="0.0.1"', 'Version="9"'), /manifest identity/);
+  await fails(await xml('Version="0.0.2"', 'Version="9"'), /manifest identity/);
   await fails(await xml('Value="^1.138.0"', 'Value="*"'), /engine/);
   await fails(await xml("Public Preview", "Public"), /not marked Preview/);
   await fails(await xml('Value="ui"', 'Value="workspace"'), /extension kind/);

@@ -44,6 +44,7 @@ export const RESULTS: Readonly<Record<DisplayStep["result"], string>> = {
   raised: "failed",
   // The step that raised it is the one marked.
   error: "",
+  unsure: "possible cause",
   stopped: "ended the request",
   skipped: "had already responded",
 };

@@ -1493,3 +1493,575 @@ Not part of the review. The reviewer's text above is unchanged.
   the set reviewed is `evidence-c5c7e276`, and the one with the later
   Restricted Mode reruns is `evidence-c5c7e276-pr22`. The reviewer's reruns are
   kept apart in `evidence-c5c7e276-reviewer`.
+
+## Candidate `501f5d8f`: re-review, 2026-12-26
+
+### Decision
+
+**Releasable for the stated scope**: the D04 free preview, version 0.0.2, for Setu-TS 0.14.1 on Linux, on Code - OSS 1.138.0 and Cursor 3.33.38 in `--classic` mode.
+
+- No finding blocks. The code for trust, launch, credentials, transport, process ownership and message validation is unchanged since `v0.0.1`. The CSP is the same too.
+- The archive rebuilds byte for byte from `ca3bdb2` and from the branch head.
+- W1 and W3 are fixed, and I confirmed both in installed windows of both products. The W1 check pressed Clear during a running request, which no evidence row does.
+- **X1** and **X2** are low-severity display defects. Both exist in the released `v0.0.1`; neither exposes data nor starts anything. X3–X7 are informational.
+
+Reviewer: a separate review agent that did not write this change. It edited no tracked file and made no commit, push, comment or other external action.
+
+### Revision audited
+
+- Branch `feat/d04-v0-0-2` at `2d4aaa7`, reviewed over `v0.0.1` (`9d16a7e`)`..2d4aaa7`: PR 24 (merged as `825baf5`), `ca3bdb2`, `2c9b42b` and `2d4aaa7`.
+- Candidate `501f5d8fa2f1498549ee5374426323d18695ddbbf2c1b87e7cd2f69e826f85cd`, built from `ca3bdb2`. The two later commits change no packaged file.
+- Not in the diff: `src/launch/`, `src/session/`, `src/diagnostics/`, `src/editor/`, `src/discovery/`, `src/extension.ts`, `src/presentation/protocol.ts`, `webview/style.css`, `scripts/build.mjs`, the framework pin files, `audit-network.mjs`, `evidence.mjs`, `docs/security.md`.
+
+### What the reviewer ran
+
+Everything in this section is my own run unless it says otherwise.
+
+**Candidate**
+
+- Fresh `git archive` extractions of `ca3bdb2` and `2d4aaa7` were each checked against git's own blobs, installed with `npm ci` and built with the repository's `replicaBuild`. Both archives are byte-identical to the candidate.
+- The auditor reports no failure on the candidate or on my rebuild.
+- I compared the packaged contents with the released `c5c7e276`. The nine entries have the same names, and the supervisor, stylesheet, notices and content types are identical.
+- `package.json`, the VSIX manifest and the readme differ only in the version.
+- `extension.cjs` differs only in the Clear time, the new label, the frame sent on a refused message, and the version. `webview/main.js` differs only by the change to its source.
+- The bundles contain no `eval(`, `new Function`, `innerHTML` or webview storage, and no new URL.
+- Both locks (353 and 42 packages) resolve only from the npm registry, with integrity.
+
+**Gates**, in my extraction of `2d4aaa7`
+
+| Gate                    | Result                                                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`, `format:check` | pass                                                                                                                                     |
+| `test:coverage`         | 156/156; every `src` file at least 90% on branch, function and line (lowest: `extension.ts` branches 90.0, `launcher.ts` functions 90.9) |
+| `test:release-unit`     | 197/197                                                                                                                                  |
+| `check:d04-evidence`    | "releasable: 26 pass, 0 fail, 0 open" on my records; the same verdict on the author's, through the checker's own function                |
+
+**Installed lanes** (harness at `2d4aaa7`; first attempt, all pass)
+
+| Lane                           | Code - OSS                   | Cursor                        |
+| ------------------------------ | ---------------------------- | ----------------------------- |
+| Trusted (4) and normal cleanup | pass                         | pass                          |
+| Restricted, with its control   | pass, 2 control violations   | pass, 1 control violation     |
+| Virtual                        | pass                         | pass                          |
+| Trust off                      | pass                         | pass                          |
+| Egress, Deno and Node          | pass, 40 and 38 connections  | pass, 343 and 346 connections |
+| Crash, Deno and Node workspace | pass, 7 and 9 processes gone | not a required row            |
+| Stress                         | pass                         | not a required row            |
+| Web                            | pass                         | shared                        |
+
+- These are 24 of the 26 rows. The two preparation refusals are the author's.
+- Cursor raised its own trust prompt again in Restricted Mode. The new driver declined it and finished.
+- Egress: 0 violations; webview fetch, image and socket blocked.
+- Stress: p95 508 ms, max 522 ms, heap +11.0 MiB, RSS 30.5 MiB below baseline, 3,896 clipped relationships, one frame gap over 50 ms (63 ms; not a gate). The first frame after the burst showed the old filter and the next showed the empty one, with no further input.
+
+**Installed probe of the changed behaviour.** I installed the candidate in both products and launched a copy of the `d04-node` fixture. It had one extra middleware that holds a request open for 3 s after its handler.
+
+| Case                                                                 | Both products                                                                               |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| 200 through a handler, Clear while it ran                            | "Unknown, cleared while running"; the pane says steps that ended before Clear are not shown |
+| 404 without a route, Clear while it ran, nothing cleared             | "Did not reach a handler", which is true                                                    |
+| Handler throws, Clear while it ran                                   | the right label, but the wrong step is marked failed (X1)                                   |
+| 40 rounds of 25 fast requests, Clear at a random moment              | 800 and 925 rows; no false "Did not reach a handler" on a 200                               |
+| Second session in the same window, no new Clear                      | an early 404 reads "Did not reach a handler": the earlier Clear time is gone                |
+| Backspace held over 86 to 101 characters, 6 runs                     | list and box always agree, at most 0.97 s after the last key                                |
+| Emoji, lone surrogates, NUL, U+2028, bidi, 256 three-byte characters | the host's filter equals the box                                                            |
+| 300 characters inserted at once                                      | cut to 256; list and box agree                                                              |
+
+**Model.** In 20,000 random timelines with a Clear and a read in flight, 34,933 requests were shown and none falsely read "Did not reach a handler". The `v0.0.1` source shows 8,708 of 35,202 on the same generator.
+
+**Panel and webview together.** I connected the real `panel.ts` to the archive's own `main.js` in headless Chromium, with messages passed as JSON.
+
+- **No loop.** With 15 kinds of filter text, at the length limit and past it, an idle panel exchanged 0 further frames and 0 filter messages.
+- **Over the limit.** Input-method composition can hold more than 256 characters. The host refuses it, nothing repeats, and the text is cut to 256 on commit.
+- **Held Backspace.** 12 of 12 runs ended in agreement.
+- **Amplification.** A flood of 19,600 invalid messages in 5 s drew 10 frames, the ordinary rate. On the test double, 469,000 messages in 5 s drew 11 frames, the same as `v0.0.1`, and the panel stayed open.
+- **Other panel states.** Refused messages send nothing from a panel that is not ready, hidden or disposed.
+
+**Mutation checks.** 29 single-defect mutants in my extraction. All 12 release-script mutants fail the tests. Of 17 product mutants, 12 fail and 5 survive (X6).
+
+**Isolation**
+
+- A path, size and mtime fingerprint of the five real editor folders (424,210 entries) is identical before and after.
+- No process of mine remained, and the fixed ports were free.
+- The author's evidence was restored and confirmed with `diff -r`; the lanes' `profiles` folder was restored too.
+- The `v0.0.1` archive is untouched.
+
+### Review of the changes
+
+- **Clear time.** It is per capture, taken from the application's monotonic clock, only moves forward, and is reset with the session. A request starts no later than its steps end, so a cleared step always covers its request. Losses counted before a Clear are covered as well, because the records after a gap ended later.
+- **Hostile times.** An event with a huge time makes every later request without a handler read "unknown" until Stop. That is the safe direction, and only the trusted application can cause it.
+- **Refused messages.** The refusal only marks the panel as changed. Frames still wait for the 500 ms interval and an acknowledgement, and the panel asks at most once per frame against a budget of 20 messages a second. The budget still protects the host.
+- **Restricted driver.** A palette that is closed no longer counts as "command missing", and one that keeps closing fails the row. This is stricter than before.
+- **Burst.** It now needs the panel to recover by itself, and a closed panel no longer counts as recovered. This is also stricter.
+
+### Findings: shipped product
+
+**X1 (low; S18; not blocking): after Clear, the detail pane can mark the wrong step as failed.**
+
+- **Where:** `src/model/presentation.ts:265-275`; shown by `webview/text.ts:44` and `webview/detail.ts:56`.
+- **Scenario:** a handler throws, and a middleware that only passes the error on is still working. The user presses Clear, which drops the handler's record. The middleware is then the innermost failed step held, so it is marked as the source.
+- **Reproduction:** installed, both products. Without Clear: "Middleware m1", "Handler, failed". With Clear: "Middleware m1, failed", and no handler.
+- **Effect:** a developer may look for the fault in the wrong place. The note "Steps that ended before Clear are no longer shown." softens it.
+- **Before this change:** the same marking occurs in `v0.0.1`.
+- **Related:** when only a request hook was cleared and the handler is held, the pane does not say that a step is missing (model only).
+- **Proposed fix:** for a request that began by the Clear time, or when records were lost, mark an innermost failed step as "error passed through or raised here". Show the Clear note for every such request, not only those without a handler.
+
+**X2 (low; S18; not blocking): a panel shown again while nothing changes stays empty and says "Sample data, not a live application".**
+
+- **Where:** `src/presentation/panel.ts:168-173` (`ready` does not mark the panel as changed) and `webview/main.ts:142` (the sample notice is visible until the first frame).
+- **Scenario:** after Stop, the user covers the panel with another editor tab and returns. The page starts afresh, but the host believes it is up to date and sends no frame.
+- **Reproduction:** installed, both products. Seven seconds after returning, no frame had been drawn and the state and list were empty. The Code - OSS screenshot shows the sample notice above an empty panel. While Live it redraws, because the session changes every 250 ms.
+- **Effect:** a false notice and a blank panel until the next change. From reading the code, the notice also shows briefly each time a panel opens.
+- **Before this change:** `v0.0.1` behaves the same on the test double.
+- **Proposed fix:** set `dirty` when `ready` arrives, and create the sample notice hidden.
+
+**X3 (informational; S13): hiding the panel while a frame is unacknowledged closes it after 5 s.**
+
+- **Where:** `src/presentation/panel.ts:149`; nothing cancels the deadline when the panel is hidden.
+- **Reproduction:** on the test double only, with this candidate and with `v0.0.1`. In an editor the window is the few milliseconds between a frame and its acknowledgement; my single hide while Live did not hit it.
+- **Proposed fix:** drop the awaited frame when the panel becomes hidden.
+
+**X4 (informational; S18): "cleared while running" also covers requests that were not running, and records without a time are not noted.**
+
+- **Where:** `src/model/presentation.ts:204`; `src/model/capture.ts:58-65`.
+- **Scenario:** a 404 that overlapped the last cleared record but finished just before Clear reads "Unknown, cleared while running", although nothing of it was cleared. In the other direction, a cleared handler record without a time still allows "Did not reach a handler". The framework writes such records only before its clock exists, when no request can run.
+- **Reproduction:** on the model with synthetic records.
+- **Proposed fix:** word it "Unknown, steps may have been cleared", and treat a cleared record without a time as covering every request without a handler.
+
+**X5 (informational; S13): Stop, Clear, a selection or a page change can be dropped without a sign.**
+
+- **Where:** `src/presentation/panel.ts:157-163`; `webview/main.ts:504` compares only the text.
+- **Reproduction:** in Chromium, Stop and Clear sent in the same instant as 40 filter changes were ignored. On the test double, Stop was honoured 60 ms later. A person is unlikely to be that quick, the state stays "Live", and the status bar and commands still stop the application.
+- **Documentation:** `docs/architecture.md` states this for Clear, Stop and selections, but not for page changes.
+- **Proposed fix:** charge Stop to a budget of its own, as the acknowledgement is, and name page changes in the document.
+
+### Findings: tests and harness
+
+**X6 (informational; test gaps): five product mutants survive.**
+
+- `<=` changed to `<` in the Clear comparison (`src/model/presentation.ts:204`).
+- A request without a time never counted as cleared (same line).
+- "Cleared" shown in place of "records were lost" when both apply (`:211-217`).
+- The filter asked for again always at page 0 (`webview/main.ts:58-61`).
+- Stop not resetting the filter last asked for (`webview/main.ts:155-160`); without that reset the panel would ask for the old filter again after Stop.
+
+The code is correct today. **Proposed fix:** one assertion for each.
+
+**X7 (informational; S01): the driver reads a palette that needs more than 400 ms to list a command as "command missing".**
+
+- **Where:** `scripts/release/drive-editor.mjs:276-293`. The search is entered again before every reading, so the 5 s wait never gives one search longer than 400 ms.
+- **Reproduction:** on a stub palette, a command listed after 350 ms is found; one listed after 600 ms is reported missing after 5.2 s. `v0.0.1` has the same loop.
+- **Effect:** "not offered" is weaker evidence than it looks. The refusal rows do not rest on it alone: they also require no activation and no project file access, and the control finds Refresh through the same function.
+- **Proposed fix:** re-enter the search less often than it is read, for example every 2 s.
+
+### The evidence and `docs/d04-validation.md`
+
+- All 24 desktop and web records name this candidate and release set. The two preparation refusals carry the framework commit instead, because they come from preparation.
+- Restricted Mode names `2c9b42b` and the other 22 name `ca3bdb2`, as the document says.
+- The figures agree with the records: process counts, 19 Cursor processes per run, connections and proxy hosts, six control accesses, crash counts, all stress numbers, 148 files, 353 and 42 packages, 156 and 197 tests.
+- The first run is reported fairly. Its record shows the palette input present but not visible for 30 s.
+- Counts that vary between runs are not defects: mine were 4 and 9 application processes for the two Node fixtures on Code - OSS (author: 5 and 11), and 1 or 2 control accesses (author: 6).
+- "No installed row presses Clear during a request" is still true of the rows. The probe above now covers it outside them.
+- `evidence/hosts/cursor/` still holds the first run's failure screenshot. It is harmless, but it does not belong to the passing set.
+
+### Status of earlier findings
+
+- **W1:** resolved; confirmed on the model and in both products. **W3:** resolved; confirmed in Chromium and in both products.
+- **W2:** open; that code is unchanged and I did not time it again.
+- **W4:** open, and correctly described in the record. `drive-editor.mjs:743` and `:1158` can still read a panel before its first frame. All eight of the author's trusted records and all eight of mine show one row after reopening.
+- **W5:** open; `check-evidence.mjs` changed only its file names. **W6:** the missing-Refresh half is fixed; the `measuredAction` half is open.
+- **U1, U2:** open; the auditor changed only its version. **U3:** did not recur in the author's runs or mine. **U4, U5:** open; not in the diff, not tested again. **U6:** open; only a file name changed there.
+- **V1:** open; this candidate is unaffected, because my builds followed a fresh `npm ci`. **V2:** open in the checker; the document names the commits. **V3:** no longer applies. **V4, V5:** open; not tested again.
+- **S1, S3, T1:** still resolved; my trust-off rows pass on both products.
+
+### What could not be verified
+
+- **Relied on the author's records:** the two preparation refusals, and the author's two-replica reproducibility run, which my two builds match.
+- **Known only from the record:** that Cursor's prompt closed the palette in the first run. My rerun met the same prompt and passed.
+- **Not tested:** Microsoft VS Code, remote windows, Windows, macOS, Cursor's Agents window, and suspend and resume.
+- **Not repeated:** the previous review's launch-check variants and hostile-text webview probe. The code they cover is unchanged, apart from fixed text added to the pane.
+- X3 rests on the test double, X4 on synthetic records and X7 on a stub palette.
+
+### Before release
+
+- File this review and update the "review pending" text in `docs/d04-validation.md`, `ROADMAP.md` and `plans/d04-release.md`.
+- X1 and X2 are worth fixing next. Fixing them now would need a new candidate; neither has to hold this one.
+
+### Reviewer's files
+
+All under `.tmp/review-501f5d8f/`:
+
+- builds and archives: `repro-ca3/`, `repro-head/`, `repro-ca3.json`, `repro-head.json`, `x/old/`, `x/new/`, `v001/`
+- scripts: `scripts/{rebuild,audit,evidence,mutants,loop-probe,editor-probe,palette-probe}.mjs`, `model-probe.ts`, `panel-host.ts`, `panel-probe.cjs`, `panel-probe-v001.cjs`, `lanes.sh`
+- logs: `logs/`, with `gates.txt`, `lanes.txt`, `lane-*.log` and `editor-probe-{code-oss,cursor}.txt`
+- screenshots: `shots/`
+- isolation: `home-before.txt`, `home-after.txt`
+
+The rerun records are in `.tmp/release/d04/evidence-501f5d8f-reviewer/`. Its two `refusal/` records and the failure screenshot are the author's, carried over.
+
+### Author's response, 2026-12-26
+
+Not part of the review. The reviewer's text above is unchanged.
+
+- **X1, X2, fixed in `9467da7`.** Both are in the released `v0.0.1` as well.
+  The maintainer held `0.0.2` for them, so candidate `848acb7a` replaces
+  `501f5d8f` and needs a renewed review.
+- **X3, fixed in the same commit**, as it is the same frame handling. **X6:**
+  the five surviving variants now each fail a test.
+- **X4, X7, open.** Follow-ups: X4 is in the product, X7 in the harness.
+- **X5.** `docs/architecture.md` now names page changes too. The behaviour is
+  unchanged.
+- **Evidence of record.** The validation record describes the author's runs,
+  kept in `evidence-501f5d8f`. The reviewer's reruns are kept apart in
+  `evidence-501f5d8f-reviewer`.
+
+## Candidate `848acb7a`: re-review, 2026-12-26
+
+### Decision
+
+**Releasable for the stated scope**: the D04 free preview, version 0.0.2, for Setu-TS 0.14.1 on Linux, on Code - OSS 1.138.0 and Cursor 3.33.38 in `--classic` mode.
+
+- No finding blocks the archive. X1, X2 and X3 are fixed, and the five test gaps of X6 are closed.
+- **Y1 should be corrected before the release is approved.** The installed-runs table in `docs/d04-validation.md` still gives the previous candidate's measurements. This needs a documentation change only, not a new candidate.
+- Y2 to Y5 are informational.
+
+Reviewer: a separate review agent that did not write this change. It edited no tracked file and made no commit, push, comment or other external action.
+
+### Revision audited
+
+- Branch `feat/d04-v0-0-2` at `f314f7a`, reviewed over `2d4aaa7..f314f7a`.
+- Candidate `848acb7adb722b0549b01a66d624a615b097216a8c4f8419fb7223d00233ded8`, built from `9467da7`. The one later commit changes four documents.
+- Product source changed: `src/model/presentation.ts`, `src/presentation/panel.ts`, `webview/detail.ts`, `webview/main.ts`, `webview/text.ts`. Launch, session, diagnostics, discovery, editor and message-validation code did not.
+- Of the nine archive entries, only `extension.cjs` and `webview/main.js` differ from `501f5d8f`. The supervisor, stylesheet, manifests, readme, notices and content types are identical. For these unchanged parts I rely on the earlier review.
+
+### What the reviewer ran
+
+Everything here is my own run unless it says otherwise.
+
+**Rebuild and audit.** Fresh `git archive` extractions of `9467da7` and `f314f7a`, each checked against git's own blobs, installed with `npm ci` and built with `replicaBuild`, both give the candidate byte for byte. The auditor reports no failure on the candidate or on my rebuild.
+
+**Gates**, in my extraction of `f314f7a`
+
+| Gate                    | Result                                                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`, `format:check` | pass                                                                                                                                     |
+| `test:coverage`         | 161/161; every `src` file at least 90% on branch, function and line (lowest: `extension.ts` branches 90.0, `launcher.ts` functions 90.9) |
+| `test:release-unit`     | 197/197                                                                                                                                  |
+| `check:d04-evidence`    | "releasable: 26 pass, 0 fail, 0 open", on the author's records and with mine in place                                                    |
+
+**Installed windows**
+
+| Run                                                        | Code - OSS | Cursor  |
+| ---------------------------------------------------------- | ---------- | ------- |
+| Rows: trusted (4) and normal cleanup, harness at `f314f7a` | pass       | not run |
+| Probe: handler throws, Clear while the request runs        | as claimed | same    |
+| Probe: 12 quick hides while Live, then 6.5 s               | stays open | same    |
+| Probe: hidden for 6.5 s while Live, then shown             | redraws    | same    |
+| Probe: after Stop, hidden and shown again                  | redraws    | same    |
+| Probe: after Stop, moved to another editor group           | redraws    | same    |
+
+- "As claimed" means "Middleware m1, possible cause", an amber bar, and the note that steps ended before Clear.
+- "Redraws" after Stop means "No application is connected", without the sample notice.
+- The probe cannot tell whether one of the quick hides met an unacknowledged frame. X3 therefore rests on the test double.
+
+**Failed-step labels.** I generated 40,000 random timelines of nested middleware and handlers, with a Clear and a read in flight, and compared the label with the step that really raised the error.
+
+| Source     | Requests | Named "failed" correctly | Named "failed" wrongly | Steps missing without the note |
+| ---------- | -------- | ------------------------ | ---------------------- | ------------------------------ |
+| `501f5d8f` | 69,303   | 17,875                   | 10,230                 | 39,788                         |
+| `848acb7a` | 68,733   | 13,841                   | 0                      | 0                              |
+
+"Possible cause" appeared 14,041 times. In 990 of those nothing was in fact missing, which is the safe direction.
+
+**Panel frames** (`panel.ts` on the test double)
+
+- **Rate.** 78,600 `ready` messages in 8 s, with no acknowledgement, drew 16 frames, never less than 499 ms apart.
+- **Stalled page.** A page that sends `ready` once and then nothing is closed after the deadline. So is a page shown again that never loads, one hidden and shown 20 times, and one that acknowledges only a superseded frame.
+- **Hostile page.** Repeating `ready` does keep the panel open without an acknowledgement. That gives a compromised page nothing new, because it could always acknowledge without drawing.
+- **Stop and Clear.** `ready` right after either yields an empty frame, then no further frames while idle.
+- **Hidden or disposed.** Neither is sent a frame.
+
+**Panel and webview together** (the archive's own page in headless Chromium): the earlier review's probe finds no loop over 15 kinds of filter text, 12 of 12 held-Backspace runs agree, and a page reloaded while nothing changes now draws. Before its first frame, the old page shows the sample notice and the new one does not.
+
+**Mutation checks.** 36 single-defect product mutants in my extraction: 35 fail the tests, one survives (Y3).
+
+**Isolation.** The fingerprint of the five real editor folders (424,210 entries) is identical before and after. No process of mine remains and the fixed ports are free. The author's evidence was restored and confirmed with `diff -rq`.
+
+### Status of X1, X2, X3 and X6
+
+- **X1: resolved** for every case where Clear or a counted loss removed the step. The rule is sound against the framework's source: a chain runs one handler, inner steps are recorded first, and only middleware contains other steps. Two older cases outside Clear remain (Y4).
+- **X2: resolved.** Confirmed in both products and in Chromium.
+- **X3: resolved** on the test double. The panel stayed open through the quick hides in both products.
+- **X6: closed.** Each of the five earlier surviving mutants now fails a test.
+
+### Findings
+
+**Y1 (low; S17; documentation; correct before approval): the installed-runs table describes the previous candidate.**
+
+- **Where:** `docs/d04-validation.md:220`, `:225` and `:227`. The section says that it describes this candidate's runs.
+- **Evidence:** the table's figures match `evidence-501f5d8f`, not `evidence-848acb7a`.
+
+| Figure                                    | Document            | Record of `848acb7a` |
+| ----------------------------------------- | ------------------- | -------------------- |
+| Stress, maximum latency                   | 516 ms              | 564 ms               |
+| Stress, RSS and heap change               | +36.0 and +14.6 MiB | -34.5 and +10.5 MiB  |
+| Stress, framework loss and host evictions | 39,298 and 56,678   | 39,226 and 56,750    |
+| Stress, frame gaps over 50 ms             | none, longest 24 ms | one, of 70 ms        |
+| Stress, frames measured                   | 74,498              | 74,678               |
+| Egress connections, Code - OSS            | 35 and 36           | 37 and 39            |
+| Egress connections, Cursor                | 343 and 343         | 341 and 342          |
+| Application processes, Code - OSS         | 3, 5, 7 and 11      | 3, 4, 7 and 9        |
+
+- **Effect:** every row still passes within its bounds, and the frame gap is not a gate. But the record states measurements that this candidate did not produce, and "no frame gap over 50 ms" is false for it.
+- **Also:** lines 39-40 say every request that began before Clear carries the note. The rule is that it began by the end of the last cleared record. The author's own "no route" probe shows a request running at Clear without the note, which is correct behaviour.
+- **Proposed fix:** take the figures from the current records, and reword that sentence.
+
+**Y2 (informational; S18): after any lost record, a middleware that failed by itself is never named as failed until Clear.**
+
+- **Where:** `src/model/presentation.ts:289-291`. The loss test ignores a held handler and applies to every request.
+- **Scenario:** the panel holds 4,096 records. After 1,100 ordinary requests it has dropped 304. A new request whose handler succeeds and whose middleware then throws reads "possible cause", although all of its records are held. After Clear the same request reads "failed". `501f5d8f` said "failed" in both cases.
+- **Evidence:** reproduced on the model. `docs/architecture.md` documents the rule, and it errs in the safe direction.
+- **Effect:** in a long session the pane stops giving an answer that it has. The pane does not say why; only the footer mentions lost records.
+- **Proposed fix:** treat host evictions like Clear, since they also remove the oldest records first: remember when the last evicted record ended.
+
+**Y3 (informational; S13; test gap): no test fails if `ready` bypasses the frame interval.**
+
+- **Where:** `src/presentation/panel.ts:237`. Setting `lastFrameAt` to 0 in `restart()` survives the whole unit and webview suite.
+- **Effect:** none today; I measured the interval above. A later change could let a page draw frames as fast as its message budget allows.
+- **Proposed fix:** send `ready` several times within 500 ms and assert one frame.
+
+**Y4 (informational; S18; not new): two cases outside Clear still mark the wrong step.**
+
+- **An error that was handled.** `src/model/presentation.ts:282-285` marks every enclosing step as passing the error on, even beyond a middleware that ended normally. If a handler throws, an inner middleware recovers, and the outer middleware then throws its own error, only the handler reads "failed".
+- **An error without a record.** In framework 0.14.1, a route's middleware-group selector that throws leaves no record of its own. The enclosing middleware reads "failed".
+- **Evidence:** both reproduced on the model with synthetic records, with the same result on `501f5d8f`. The second rests on reading the framework's `#dispatchRouteGroups`; I did not run it in an application.
+- **Proposed fix:** stop at the first enclosing step that did not fail. For the second, note the limit in `docs/architecture.md`.
+
+**Y5 (informational; S18): the default pane cuts off "possible cause".**
+
+- **Where:** `webview/style.css:357` gives the name 46% of the row.
+- **Evidence:** my Code - OSS screenshot shows "Middleware m1, po…". The amber bar and the tooltip remain, but amber also means "ended the request". The author's record already reports the cut-off text.
+- **Proposed fix:** put the result on its own line, or shorten the name instead of the result.
+
+### The unidentified process
+
+**It was very probably Cursor's own JSON language server, and not something the extension started.** Process 88341 itself can no longer be examined. I repeated the situation and recorded every process whose working directory was in the fixture.
+
+- **Same observation, now named.** Right after the Cursor run ended, one process was left: `jsonServerMain`, from Cursor's `json-language-features`. Cursor's extension host had started it before the launch. It lost its parent when the extension host ended, and was gone 0.4 s after the run returned.
+- **The application had already ended.** Its four processes in the fixture (npm, tsx, node and esbuild) ended together, 0.4 s before the status bar read "Idle" and over a minute before the editor exited.
+- **No supervisor remained.** It works outside the fixture folder, so that list could not show it. A search by its path after the runs found none.
+- **Also seen, and Cursor's own:** interactive `zsh` processes in the folder, started by another Cursor service process. The one still running ended with the editor.
+- **Code - OSS:** its JSON server ended before the run returned, so its list was empty.
+
+I found no sign that the extension's cleanup leaves a process behind. The author's trusted rows wait up to 10 s for such helpers and passed; their Cursor records show waits of 1.3 to 1.9 s. **Proposed fix:** have the probe name what it finds and wait, as the rows do.
+
+### The evidence and `docs/d04-validation.md`
+
+- All 24 desktop and web records name this candidate, this release set and `9467da7`. The two preparation refusals name the framework commit and are the same files as for `501f5d8f`, as the document explains.
+- The account of the interrupted run is accurate: 14 Code - OSS and web rows plus 3 Cursor rows make 17, and every Cursor record comes from the resumed run. The four fingerprints around both parts are identical.
+- These figures agree with the records: 148 files, 353 packages in the root lock, 161 and 197 tests, crash counts, control accesses, proxy connections, 19 Cursor processes per run, clipped counts and the filter sequence after the burst. Y1 lists those that do not.
+- The earlier findings X4, X5 and X7 are correctly listed as open. I did not test the older open findings again.
+
+### What could not be verified
+
+- **Relied on the author's records:** 21 of the 26 rows. These are all Cursor rows, and on Code - OSS the restricted, virtual, trust-off, egress, crash and stress rows; also the web row and the two refusals. The code behind most of them is unchanged. Stress does exercise the changed frame handling, and I covered that only with the test double and Chromium.
+- **Not tested:** Microsoft VS Code, remote windows, Windows, macOS, Cursor's Agents window, and suspend and resume.
+- **Synthetic only:** the label results come from generated records shaped like the framework's, apart from the one installed case.
+
+### Reviewer's files
+
+All under `.tmp/review-848acb7a/`:
+
+- builds: `repro-946/`, `repro-head/` and their `.json` files; archive contents in `x/`
+- scripts: `scripts/`
+- logs: `logs/`, with `gates.txt`, `figures.log`, `mutants.log`, `model-probe*.log`, `panel-probe*.log`, `loop-probe.log`, `procs-{cursor,code-oss}.jsonl`, `probe-*.log` and `lane-code-oss.log`
+- screenshots: `shots/`
+- isolation: `home-before.txt`, `home-after.txt`
+
+My five rerun records are in `.tmp/release/d04/evidence-848acb7a-reviewer/`; the other 21 there are the author's, carried over.
+
+### Author's response, 2026-12-26
+
+Not part of the review. The reviewer's text above is unchanged.
+
+- **Y1, corrected.** The installed-runs table now gives the figures of
+  `evidence-848acb7a`, and the sentence about the Clear note states the rule.
+- **Y3, closed.** A test now sends `ready` repeatedly within the interval and
+  requires a single frame. It changes nothing packaged.
+- **Y2, Y4, Y5, fixed in `1010f50`**, except Y4's second case, an error the
+  framework does not record, which `docs/architecture.md` now states. CodeRabbit
+  had raised Y2 on PR 25, so candidate `0cdf619d` replaces `848acb7a` and needs a
+  renewed review.
+- **The process.** The validation record now carries the reviewer's finding.
+
+## Candidate `0cdf619d`: re-review, 2026-12-26
+
+### Decision
+
+**Releasable for the stated scope**: the D04 free preview, version 0.0.2, for Setu-TS 0.14.1 on Linux, on Code - OSS 1.138.0 and Cursor 3.33.38 in `--classic` mode.
+
+- No finding blocks the archive, and none needs a new candidate.
+- Y1, Y2, Y3 and Y5 are resolved. So is the first case of Y4; the documented limit for its second case is accurate.
+- Z1 is low: a step that outlives its request can still be misreported. Z2 (two stale durations in the record) and Z3 (test gaps) are informational.
+
+Reviewer: a separate review agent that did not write this change. It edited no tracked file and made no commit, push, comment or other external action.
+
+### Revision audited
+
+- Branch `feat/d04-v0-0-2` at `d628c5e`, reviewed over `f314f7a..d628c5e`.
+- Candidate `0cdf619d947a4c3dfd25619f7aec54be329f6d99f1ae1e47e78c7eb35801171e`, built from `1010f50`. The one later commit changes four documents.
+- Packaged source changed: `src/model/capture.ts`, `src/model/presentation.ts`, `webview/detail.ts`, `webview/style.css` and `README.md`. Launch, session, diagnostics, discovery, editor, panel and message-validation code did not.
+- Of the nine archive entries, only `extension.cjs`, `webview/main.js`, `webview/style.css` and `readme.md` differ from `848acb7a`. For the unchanged parts I rely on the earlier reviews.
+
+### What the reviewer ran
+
+Everything here is my own run unless it says otherwise.
+
+**Rebuild and audit.** Fresh `git archive` extractions of `1010f50` and `d628c5e`, checked against git's own blobs and built with `replicaBuild`, both give the candidate byte for byte. The auditor reports no failure on the candidate or on my rebuild, so it accepts the new README text.
+
+**Gates**
+
+| Gate                    | Result                                                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`, `format:check` | pass                                                                                                                                     |
+| `test:coverage`         | 164/164; every `src` file at least 90% on branch, function and line (lowest: `extension.ts` branches 90.0, `launcher.ts` functions 90.9) |
+| `test:release-unit`     | 197/197                                                                                                                                  |
+| `check:d04-evidence`    | "releasable: 26 pass, 0 fail, 0 open", on the author's records                                                                           |
+
+The first three rows ran in my extraction of `d628c5e`, the last in the worktree.
+
+**The framework's behaviour.** I ran 12,000 random requests on the published kernel 0.14.1 and read out all 46,972 records. The requests mixed middleware that times out, catches, rethrows or throws its own error, slow handlers, route groups and failing selectors.
+
+| Assumption                                              | Result                                                                            |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Sequence numbers have no gaps                           | holds                                                                             |
+| End times never go backwards                            | holds                                                                             |
+| Untimed records come only before the clock is available | holds here; by reading, a clock that fails later would also leave records untimed |
+| A route handler's record comes before its request's     | holds: the kernel makes the request's record wait for the handler                 |
+| A middleware's record comes before its request's        | **does not hold**: 2,643 came later, after an outer step stopped waiting (Z1)     |
+
+By reading the source: `lost` is counted only at the start of a batch, the cursor never goes back, a closed ring returns no records and no loss, and a failed start that is retried keeps numbering upwards.
+
+**Random model.** I replayed those real records through a simulated ring with random polling, in-flight reads, Clear, eviction by count and by bytes, and new sessions. Each projection was compared with what the application really did. The eviction limit was lowered to 50 and 300 in two of the variants. The totals count a request once per projection.
+
+| Result over 846,372 projected requests                           | Count   |
+| ---------------------------------------------------------------- | ------- |
+| "Failed" on the step that threw the error                        | 279,489 |
+| "Failed" on another step, although the framework recorded enough | 0       |
+| "Failed" on the middleware around a throwing selector (Y4)       | 12,138  |
+| "Did not reach a handler" although a route handler ran           | 0       |
+| A step missing from before the request's record, with no note    | 0       |
+| The loss note although nothing was lost since Clear              | 0       |
+| A late step missing, with no note (Z1)                           | 746     |
+
+- **Doubt goes away.** A request that begins after the first record following a loss is not in doubt. The one exception is records that the application itself dropped, as documented.
+- **The loss note is slightly broad.** In 0.8% of its appearances, no record was lost while that request ran. This is the safe direction.
+- **Control.** The source of `848acb7a` gives 25 wrong "failed" labels in the variant with a 50-record limit.
+
+**Directed cases** on the same kernel, eight with route handlers and one with a stand-in gRPC service: the results are under Y4 and Z1.
+
+**Cost.** With 4,096 records held, a projection takes about 0.27 ms, up from 0.18 ms. The panel draws at most two frames a second, so this has no practical effect. The new map lives only during a projection, and no stated bound changes.
+
+**The detail pane** (the archive's own page in headless Chromium)
+
+- Seven combinations of width (320 to 1,600 px) and font size (13 to 30 px), 13 nested steps and hostile labels.
+- All text stayed text: no element was created, no script ran and nothing was requested.
+- No result line was cut off, no rows overlapped, and the pane did not scroll sideways.
+
+**Installed windows** (my own probe; no evidence rows)
+
+| Probe                                                | Code - OSS                          | Cursor |
+| ---------------------------------------------------- | ----------------------------------- | ------ |
+| Handler throws, Clear while the request runs         | "possible cause" in full, with note | same   |
+| Slow failing request while thousands of others run   | handler "failed", with loss note    | same   |
+| The same request again after the loss, without Clear | handler "failed", no note           | same   |
+| Stop                                                 | "No application is connected"       | same   |
+
+- The footer counted 133,434 lost records in Code - OSS and 83,306 in Cursor. This is the first installed run that shows the loss note.
+- In both products the failing handler's own record survived the loss. "Possible cause" after a loss therefore rests on the model, the unit tests and Chromium.
+
+**Mutation checks.** 45 single-defect mutants of the changed code: 40 fail the tests, 5 survive (Z3).
+
+**Isolation.** The fingerprint of the five real editor folders (424,210 entries) is identical before and after. No process of mine remains and the fixed ports are free. I ran no evidence rows, and `evidence` is identical to `evidence-0cdf619d` (`diff -rq`).
+
+### Status of Y1 to Y5
+
+- **Y1: resolved.** The figures it listed are now this candidate's. Two durations next to them are not (Z2).
+- **Y2: resolved** in the model and in both products.
+- **Y3: closed.** The mutant that survived before now fails a test.
+- **Y4, first case: resolved.** On the real kernel, an outer middleware that throws after an inner one recovered now reads "failed". Before, it had no mark.
+- **Y4, second case: the documented limit is accurate.** With a throwing selector, and with an undeclared group key, the innermost middleware around it reads "failed".
+- **Y5: resolved** at every width tested and in both products.
+
+**Is the rule for passed-on errors right in all nestings?** Yes, as far as the records allow. Two limits remain:
+
+- A middleware that catches an error and throws a different one reads as having passed it on. The framework records only that both failed. `docs/architecture.md` states this passing on as a fact; one sentence there would help.
+- The nesting could be misread if a step and the one inside it began at exactly the same clock reading and the inner one outlived the outer. I could provoke this only by rounding the times. Two million consecutive readings in Node and in Deno gave no equal pair.
+
+### Findings
+
+**Z1 (low; S18): a step that ends after its request can be missing without a note, and an RPC can read "Did not reach a handler".**
+
+- **Where:** `src/model/presentation.ts:219-220` and `:256-262`; `docs/architecture.md:313`. The rule is that only what is numbered before a request's record can be missing. That is true of route handlers, but not of middleware or of gRPC and WebSocket dispatch.
+- **RPC scenario:** a global middleware stops waiting after 20 ms and the RPC takes 60 ms. The request reads "Did not reach a handler" until the RPC ends, then corrects itself. If the RPC's record is lost, the false statement stays, without a note in the pane. `848acb7a` said "unknown" in that last case.
+- **Middleware scenario:** a handler fails, an inner middleware catches the error and runs a slow fallback, and an outer one times out. If the inner record is lost, the outer middleware has no mark although its timeout ended the request, and the pane has no note.
+- **Evidence:** both reproduced on the real kernel, with the record removed afterwards. The RPC case used a stand-in gRPC service. WebSocket dispatch goes through the same code, but I did not run it.
+- **Effect:** small. It needs a middleware that gives up waiting, and for the lasting form also a lost record. The footer still counts the loss.
+- **Proposed fix:** state the limit in `docs/architecture.md` now. A lasting fix belongs in the framework, which could make the request's record wait for this work as it does for route handlers. Doubting every request before a gap would bring Y2 back.
+
+**Z2 (informational; S17; documentation): two durations in the egress row are from an earlier candidate.**
+
+- **Where:** `docs/d04-validation.md:235`: "in about 20 s" and "in about 102 s".
+- **Evidence:** this candidate's records span 22.6 and 22.4 s on Code - OSS, and 106.3 and 105.6 s on Cursor. The stated values match `501f5d8f` (20.2 and 20.7 s; 102.3 and 102.3 s).
+- **Proposed fix:** write 22 s and 106 s.
+
+**Z3 (informational; test gaps): five mutants survive.**
+
+- A held handler settles the doubt about lost records (`presentation.ts`, `unsure`). Only the Clear half of that rule is tested.
+- The loss note appears only when no handler is held.
+- The loss note also appears for Clear alone.
+- The result line loses its colour.
+- The result line loses its indent.
+
+**Proposed fix:** extend the "held handler" test with a lost record and check `lost` there; assert that the loss note is absent after Clear alone, and the result line's class.
+
+### The evidence and `docs/d04-validation.md`
+
+- All 24 desktop and web records name this candidate and `1010f50`. The two preparation refusals name the framework commit, as the document explains.
+- Apart from Z2, every measured figure I compared agrees with the records:
+  - stress: latency, memory, losses, evictions, clipped counts, frames and the longest gap
+  - egress: connections (38 and 38; 341 and 343) and proxy connections (1 and 25) with their hosts
+  - processes: 3, 4, 7 and 9 on both products, 7 and 9 in the crash rows, and 19 Cursor editor processes per run
+  - the restricted row's 6 accesses on each product
+  - 148 files, 164 and 197 tests, 424,210 fingerprint entries, and 2.4 s for Cursor's JSON server
+- **The simulation claim.** Three runs of the author's simulation (72,051 requests) gave no wrong "failed". The source before X1 gave 771 in one run. I found no log for the figure of 108,000.
+- **README.** The releases page lists `v0.0.1` with its own instructions, as the new text says.
+
+### What could not be verified
+
+- **Relied on the author's records:** all 26 rows. I repeated none, because the code they exercise is unchanged apart from the model and the detail pane.
+- **Not tested:** Microsoft VS Code, remote windows, Windows, macOS, Cursor's Agents window, and a real gRPC or WebSocket service.
+- **Not repeated:** the older open findings.
+
+### Reviewer's files
+
+All under `.tmp/review-0cdf619d/`:
+
+- builds: `repro-1010/`, `repro-head/` and their `.json` files; archive contents, source copies and real records in `x/`
+- scripts: `scripts/`, with `gen.mjs` (real records), `replay.ts` (random model), `directed.mjs`, `render.mjs`, `mutants.mjs`, `bench.ts` and `editor-probe.mjs`
+- logs: `logs/`, with `gates.txt`, `replay-*.log`, `directed-*.log`, `mutants.log`, `figures*.log`, `audit.log`, `render.log`, `bench.log` and `probe-*.log`
+- screenshots: `shots/`
+- isolation: `home-before.txt`, `home-after.txt`
+
+### Author's response, 2026-12-26
+
+Not part of the review. The reviewer's text above is unchanged.
+
+- **Z1, documented** in `docs/architecture.md`, with the limit for an error that
+  a middleware replaces. The lasting fix belongs in the framework.
+- **Z2, corrected.**
+- **Z3, closed.** Each of the five variants now fails a test. That changes
+  nothing packaged.
+- **The figure of 108,000** is the sum of three runs of 6,000 rounds, seeds 1, 7
+  and 42. Repeated with the same result, they are now logged in
+  `.tmp/run-0cdf619d/logs/simulation.log`.

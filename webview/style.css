@@ -357,7 +357,7 @@ i.bad {
   grid-template-columns: minmax(0, 46%) minmax(0, 1fr) 66px;
   gap: 10px;
   align-items: center;
-  height: 26px;
+  min-height: 26px;
 }
 .view > .step {
   grid-template-columns: minmax(0, 260px) minmax(0, 1fr) 76px;
@@ -366,6 +366,17 @@ i.bad {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.step-result {
+  grid-column: 1 / -1;
+  margin: -8px 0 4px;
+  color: var(--muted);
+}
+.step-result.bad {
+  color: var(--bad);
+}
+.step-result.warn {
+  color: var(--warn);
 }
 .lane {
   position: relative;

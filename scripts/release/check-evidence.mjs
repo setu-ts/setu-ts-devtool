@@ -168,12 +168,12 @@ export function rowStatus(row, record, { candidate, releaseSha256 }) {
  * parsed JSON, undefined when absent, or null when it cannot be parsed.
  */
 export async function acceptance(read, { products = PRODUCTS } = {}) {
-  const sum = await read("setu-ts-devtool-0.0.1.sha256", "text");
+  const sum = await read("setu-ts-devtool-0.0.2.sha256", "text");
   const recorded =
-    /^([0-9a-f]{64})  setu-ts-devtool-0\.0\.1\.vsix\n$/.exec(sum ?? "")?.[1] ??
+    /^([0-9a-f]{64})  setu-ts-devtool-0\.0\.2\.vsix\n$/.exec(sum ?? "")?.[1] ??
     null;
   // The archive itself is hashed; the .sha256 file must agree (review F2).
-  const archive = await read("setu-ts-devtool-0.0.1.vsix", "buffer");
+  const archive = await read("setu-ts-devtool-0.0.2.vsix", "buffer");
   const candidate = archive
     ? createHash("sha256").update(archive).digest("hex")
     : null;

@@ -1,4 +1,5 @@
 import type { DiagnosticsEvent, DiagnosticsSnapshot } from "@setu-ts/common";
+import { endOf } from "./capture";
 import type { Capture } from "./capture";
 import { nodeName, nodeNote, phaseName, requestRoute } from "./names";
 
@@ -49,8 +50,17 @@ export interface DisplayRequest {
   readonly durationMs: number | null;
 }
 
-/** "raised": the error came from here; "error": it only passed through. */
-export type StepResult = "ok" | "raised" | "error" | "stopped" | "skipped";
+/**
+ * "raised": the error came from here; "error": it only passed through;
+ * "unsure": one of the two, as a failed step inside it may be missing.
+ */
+export type StepResult =
+  | "ok"
+  | "raised"
+  | "error"
+  | "unsure"
+  | "stopped"
+  | "skipped";
 
 export interface DisplayStep {
   readonly stage: string;
@@ -96,6 +106,10 @@ export type DisplayDetail =
       readonly request: DisplayRequest;
       readonly steps: readonly DisplayStep[];
       readonly clippedSteps: number;
+      /** The request began before Clear, which may have dropped its steps. */
+      readonly cleared: boolean;
+      /** The request began before a record was lost, maybe one of its steps. */
+      readonly lost: boolean;
     }
   | { readonly kind: "route"; readonly route: DisplayRoute }
   | {
@@ -191,17 +205,48 @@ function displayNode(node: SnapshotNode): DisplayNode {
   });
 }
 
+/**
+ * What may be missing. A record that began by the given time may lack a record
+ * of something that ran within it; one that began later cannot.
+ */
+interface Gaps {
+  readonly clearedAtMs: number | null;
+  /** By the record, as only what is numbered before it can be missing. */
+  readonly lostUntilMs: ReadonlyMap<DiagnosticsEvent, number>;
+}
+const beganBy = (event: DiagnosticsEvent, untilMs: number | null | undefined) =>
+  untilMs != null && (event.atMs ?? 0) <= untilMs;
+const mayLackLost = (event: DiagnosticsEvent, gaps: Gaps) =>
+  beganBy(event, gaps.lostUntilMs.get(event));
+
+/**
+ * Records are numbered as they end, so the first one after a gap in the
+ * numbers ended after everything in the gap.
+ */
+function gapsOf(capture: Capture): Gaps {
+  const lostUntilMs = new Map<DiagnosticsEvent, number>();
+  let until = capture.evictedAtMs;
+  let last = capture.droppedThrough;
+  for (const event of capture.events) {
+    if (event.sequence !== last + 1) until = Infinity;
+    last = event.sequence;
+    if (until === Infinity && event.atMs !== null) until = endOf(event);
+    // The application does not say when it dropped a record itself.
+    if (capture.snapshot?.droppedEvents) until = Infinity;
+    if (until !== null) lostUntilMs.set(event, until);
+  }
+  return { clearedAtMs: capture.clearedAtMs, lostUntilMs };
+}
+
 function displayRequest(
   event: DiagnosticsEvent,
   steps: readonly DiagnosticsEvent[],
   nodes: ReadonlyMap<string, SnapshotNode>,
-  incomplete: boolean,
-  clearedAtMs: number | null,
+  gaps: Gaps,
 ): DisplayRequest {
   const handler = steps.find((step) => step.kind === "handler");
   const route = handler?.nodeId == null ? undefined : nodes.get(handler.nodeId);
   const status = event.statusCode ?? null;
-  const cleared = clearedAtMs !== null && (event.atMs ?? 0) <= clearedAtMs;
   return Object.freeze({
     id: `e${event.sequence}`,
     operationId: event.operationId,
@@ -210,9 +255,9 @@ function displayRequest(
     routeId: handler?.nodeId ?? null,
     reached: handler
       ? "handler"
-      : incomplete
+      : mayLackLost(event, gaps)
         ? "unknown"
-        : cleared
+        : beganBy(event, gaps.clearedAtMs)
           ? "cleared"
           : "none",
     status,
@@ -233,9 +278,8 @@ function displaySteps(
   request: DiagnosticsEvent,
   events: readonly DiagnosticsEvent[],
   nodes: ReadonlyMap<string, SnapshotNode>,
+  gaps: Gaps,
 ): readonly DisplayStep[] {
-  const end = (event: DiagnosticsEvent) =>
-    (event.atMs ?? 0) + (event.durationMs ?? 0);
   const hook = (event: DiagnosticsEvent) => event.kind === "request";
   // Steps complete inner first: of two that start together, the later record
   // is the outer one. A hook only comes before or after.
@@ -255,23 +299,33 @@ function displaySteps(
       open.length &&
       !(
         open.at(-1)!.sequence > event.sequence &&
-        end(open.at(-1)!) >= (event.atMs ?? 0)
+        endOf(open.at(-1)!) >= (event.atMs ?? 0)
       )
     )
       open.pop();
     parents.set(event, open.at(-1));
     return open.push(event) - 1;
   });
+  // An error passes through the failed steps around it, up to the first that
+  // did not fail: that one handled it, so a failure further out is another.
   const passed = new Set<DiagnosticsEvent>();
   for (const event of ordered)
-    if (event.outcome === "error")
-      for (let up = parents.get(event); up; up = parents.get(up))
-        passed.add(up);
+    if (event.outcome === "error") {
+      const up = parents.get(event);
+      if (up?.outcome === "error") passed.add(up);
+    }
+  // Only a middleware has steps inside it. A held handler proves nothing: it
+  // can outlive the step that gave up waiting for it.
+  const unsure = (event: DiagnosticsEvent) =>
+    event.kind === "middleware" &&
+    (mayLackLost(event, gaps) || beganBy(event, gaps.clearedAtMs));
   const result = (event: DiagnosticsEvent): StepResult =>
     event.outcome === "error"
       ? passed.has(event)
         ? "error"
-        : "raised"
+        : unsure(event)
+          ? "unsure"
+          : "raised"
       : event.outcome === "short-circuit"
         ? "stopped"
         : event.outcome === "downstream-skipped"
@@ -319,8 +373,7 @@ export function presentation(
       else stepsOf.set(event.parentOperationId, [event]);
     }
   }
-  const incomplete =
-    capture.lost + capture.evicted + (snapshot?.droppedEvents ?? 0) > 0;
+  const gaps = gapsOf(capture);
   const completed = new Set(roots.map((root) => root.operationId));
   const unfinished = [...stepsOf.keys()].filter(
     (operation) => !completed.has(operation),
@@ -328,13 +381,7 @@ export function presentation(
   // Newest first: the request just sent is the one looked for.
   const allRequests = roots
     .map((event) =>
-      displayRequest(
-        event,
-        stepsOf.get(event.operationId) ?? [],
-        nodes,
-        incomplete,
-        capture.clearedAtMs,
-      ),
+      displayRequest(event, stepsOf.get(event.operationId) ?? [], nodes, gaps),
     )
     .reverse();
 
@@ -435,12 +482,15 @@ export function presentation(
         root,
         stepsOf.get(value.operationId) ?? [],
         nodes,
+        gaps,
       );
       return Object.freeze({
         kind: "request",
         request: value,
         steps: Object.freeze(steps.slice(0, MAX_STEPS)),
         clippedSteps: Math.max(0, steps.length - MAX_STEPS),
+        cleared: beganBy(root, gaps.clearedAtMs),
+        lost: mayLackLost(root, gaps),
       });
     }
     const node = nodes.get(selected);

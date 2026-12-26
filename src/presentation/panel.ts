@@ -94,7 +94,12 @@ export class InspectionPanel implements vscode.Disposable {
   }
 
   refresh(): void {
-    if (!this.ready || !this.panel.visible) return;
+    if (!this.ready) return;
+    if (!this.panel.visible) {
+      // A hidden page is discarded, with any frame it had not acknowledged.
+      if (this.awaiting !== undefined) this.restart();
+      return;
+    }
     if (this.lastRevision !== this.session.displayCapture.revision) {
       this.dirty = true;
       if (this.awaiting !== undefined) this.resetFrame();
@@ -167,6 +172,8 @@ export class InspectionPanel implements vscode.Disposable {
     if (!value) return;
     if (value.kind === "ready") {
       this.ready = true;
+      // A page that starts over shows nothing until it gets a frame.
+      this.restart();
       for (const waiter of this.readyWaiters.splice(0)) waiter(true);
       this.refresh();
       return;
@@ -224,6 +231,12 @@ export class InspectionPanel implements vscode.Disposable {
       return false;
     this.uncharged = undefined;
     return true;
+  }
+
+  /** The page holds no frame, and none it was sent will be acknowledged. */
+  private restart(): void {
+    this.resetFrame();
+    this.dirty = true;
   }
 
   private resetFrame(): void {
