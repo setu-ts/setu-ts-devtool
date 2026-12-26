@@ -1888,6 +1888,8 @@ Not part of the review. The reviewer's text above is unchanged.
   `evidence-848acb7a`, and the sentence about the Clear note states the rule.
 - **Y3, closed.** A test now sends `ready` repeatedly within the interval and
   requires a single frame. It changes nothing packaged.
-- **Y2, Y4, Y5, open.** Confirmed in the code. All three are in the product;
-  none names a wrong step that `v0.0.1` named correctly.
+- **Y2, Y4, Y5, fixed in `1010f50`**, except Y4's second case, an error the
+  framework does not record, which `docs/architecture.md` now states. CodeRabbit
+  had raised Y2 on PR 25, so candidate `0cdf619d` replaces `848acb7a` and needs a
+  renewed review.
 - **The process.** The validation record now carries the reviewer's finding.
